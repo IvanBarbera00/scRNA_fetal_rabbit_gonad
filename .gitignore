@@ -1,0 +1,99 @@
+# ============================================================
+# IGNORAR ARCHIVOS Y DIRECTORIOS COMUNES EN PROYECTOS R / BIOINFO
+# ============================================================
+
+# Archivos y configuraciones de R
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+
+# Carpetas de datos y notebooks
+_data/
+_notebooks/.ipynb_checkpoints
+_notebooks/berlin
+
+# Entornos R y dependencias
+**/renv/
+
+# ====================================
+# ARCHIVOS PESADOS DE BIOINFORMÁTICA
+# ====================================
+
+# Archivos de secuenciación (FASTQ, BAM, SAM, CRAM)
+**/*.fastq
+**/*.fastq.gz
+**/*.fq
+**/*.fq.gz
+**/*.bam
+**/*.sam
+**/*.cram
+**/*.bai
+**/*.crai
+
+# Archivos de alineamiento y variantes
+**/*.vcf
+**/*.vcf.gz
+**/*.bcf
+**/*.bcf.gz
+**/*.tbi
+**/*.idx
+
+# Archivos de conteo, expresión y matrices
+**/*.mtx
+**/*.loom
+**/*.csv.gz
+**/*.tsv.gz
+**/*.txt.gz
+
+# Archivos HDF5, Seurat, Anndata, SingleCell
+**/*.h5
+**/*.hdf5
+**/*.h5ad
+**/*.RDS
+**/*.rds
+**/*.rda
+**/*.h5seurat
+**/*.H5seurat
+
+# Archivos de imágenes o resultados gráficos grandes
+**/*.pdf
+**/*.tiff
+**/*.tif
+**/*.png
+**/*.jpg
+**/*.jpeg
+
+# Archivos de pickle o serialización Python
+*.pickle
+**/*.pkl
+**/*.joblib
+
+# Archivos de logs o ejecución
+*.log
+**/logs/
+**/.snakemake/
+.snakemake
+
+# Carpetas temporales y de caché
+**/__pycache__/
+**/_files/
+**/old/
+**/scvi/
+**/.radian_history
+**/.py*
+**/.ipynb_checkpoints/
+
+# ====================================
+# ARCHIVOS DE SISTEMA (opcional pero útil)
+# ====================================
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Icon?
+desktop.ini
+
+# ====================================
+# FIN DEL ARCHIVO
+# ====================================
+
