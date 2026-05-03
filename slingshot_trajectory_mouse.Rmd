@@ -1,0 +1,186 @@
+---
+title: "slingshot_trajectories_mouse"
+output: html_document
+date: "2025-08-05"
+---
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/")
+```
+
+```{r}
+library(Seurat)
+library(SeuratDisk)
+library(tidyverse)
+library(data.table)
+library(slingshot)
+```
+
+Load palette of colours
+```{r}
+colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- unlist(colours, use.names = TRUE)
+```
+
+Helper functions
+```{r}
+h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
+  
+  #Convert h5ad to h5seurat
+  SeuratDisk::Convert(h5ad_path, dest = "h5seurat", overwrite = TRUE)
+  
+  #Load h5seurat
+  h5seurat_path <- sub("\\.h5ad$", ".h5seurat", h5ad_path, ignore.case = TRUE)
+  seurat_object <- SeuratDisk::LoadH5Seurat(h5seurat_path, meta.data = FALSE, misc = FALSE)
+  
+  #Load metadata
+  tsv_path <- sub("\\.h5ad$", ".tsv", h5ad_path, ignore.case = TRUE)
+  seurat_metadata <- data.table::fread(tsv_path, data.table = FALSE)
+  rownames(seurat_metadata) <- as.character(seurat_metadata[[1]])
+  seurat_metadata[[1]] <- NULL
+  
+  #Add metadata
+  seurat_object <- Seurat::AddMetaData(seurat_object, seurat_metadata)
+  seurat_object
+}
+```
+
+# Pseudotime analysis
+
+## Female SLC trajectory 1
+
+Load Seurat and DCs
+
+```{r}
+female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
+```
+
+
+Plot diffusion components
+```{r}
+p <- DimPlot(
+  female_slc_trajectory_1,
+  dims = c(1,5),
+  reduction = "diffmap",
+  group.by = "annotation_somatic_gonad_female_1.5",
+  cols = colours,
+)
+
+p + scale_x_reverse() + theme_void() + labs(title = NULL)
+
+```
+
+Run slingshot
+```{r}
+embedding <- FetchData(female_slc_trajectory_1, var = c("diffmap_1", "diffmap_5", "annotation_somatic_gonad_female_1.5"))
+
+lineages <- (
+    getLineages(
+        data = embedding %>% select(diffmap_1, diffmap_5),
+        clusterLabels = embedding$annotation_somatic_gonad_female_1.5,
+        start.clus = "Coelomic Epithelial cells.1",
+        end.clus = c("Late Supporting-like cells.1", "Late Supporting-like cells.2")
+    )
+)
+
+curves <- getCurves(lineages)
+curves_path <- slingCurves(curves, as.df = TRUE)
+
+curves_path_1 <- filter(curves_path, Lineage == 1)
+curves_path_2 <- filter(curves_path, Lineage == 2)
+```
+
+Plot slingshot trajectories
+```{r}
+options(repr.plot.width = 10, repr.plot.height = 5)
+
+traj_plot <- (
+  DimPlot(
+    female_slc_trajectory_1, 
+    reduction = "diffmap",
+    dims = c(1,5),
+    group.by = "annotation_somatic_gonad_female_1.5",
+    cols = colours
+  ) + 
+  geom_path(
+    data = curves_path_1 %>% arrange(Order), 
+    aes(
+      x = diffmap_1, 
+      y = diffmap_5
+    ),
+    color = "black",
+    size = 0.3
+  ) +
+  geom_path(
+    data = curves_path_2 %>% arrange(Order), 
+    aes(
+      x = diffmap_1, 
+      y = diffmap_5
+    ),
+    color = "black",
+    size = 0.3
+  )
+) + scale_x_reverse() + theme_void(base_size = 15) + labs(title = NULL)
+
+ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.png",
+  plot = traj_plot, width = 10, height = 5, dpi= 300)
+
+ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.svg",
+  plot = traj_plot, width = 10, height = 5, device = "svg")
+
+ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.pdf",
+  plot  = traj_plot, width = 10, height = 5, device = cairo_pdf)
+
+traj_plot
+```
+
+Add pseudotime to Seurat object
+```{r}
+female_slc_trajectory_1 <- AddMetaData(female_slc_trajectory_1, metadata = slingPseudotime(curves) %>% as.data.frame())
+```
+
+Plot slingshot pseudotime
+```{r}
+FeaturePlot(
+        female_slc_trajectory_1,
+        features = "Lineage1", 
+        reduction = "diffmap",
+        label = TRUE,
+        dims = c(1,5)
+    ) + 
+#    coord_cartesian(xlim = c(-0.05, 0.1), ylim = c(-0.1, 0.035)) + 
+    scale_color_viridis_c() + scale_x_reverse() + theme_void() + labs(title = NULL)
+
+FeaturePlot(
+        female_slc_trajectory_1,
+        features = "Lineage2", 
+        reduction = "diffmap",
+        label = TRUE,
+        dims = c(1,5)
+    ) + 
+#    coord_cartesian(xlim = c(-0.05, 0.1), ylim = c(-0.1, 0.035)) + 
+    scale_color_viridis_c() + scale_x_reverse() + theme_void() + labs(title = NULL)
+```
+
+Plot markers genes along trajectory
+```{r}
+pt_plot_2 <- (
+    FeaturePlot(
+        female_slc_trajectory_1,
+        features = c("Wt1", "Rspo1", "Cyp17a1", "Pax8"), 
+        reduction = "diffmap",
+        label = TRUE,
+        dims = c(1,5)
+    ) &
+    coord_cartesian(xlim = c(-0.05, 0.1), ylim = c(-0.1, 0.035)) & 
+    scale_color_viridis_c()
+)
+pt_plot_2
+```
+
+```{r}
+saveRDS(female_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+```
+
+
+

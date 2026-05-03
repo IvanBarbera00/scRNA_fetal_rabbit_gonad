@@ -1,0 +1,986 @@
+---
+title: "WGCNA_rabbit_male_orthologues_v2"
+output: html_document
+date: "2025-07-13"
+---
+
+Load palette of colours
+```{r}
+colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- unlist(colours, use.names = TRUE)
+```
+
+
+```{r}
+library(tidyverse)
+library(hdWGCNA)
+library(Seurat)
+library(SeuratDisk)
+library(data.table)
+library(tibble)
+library(WGCNA)
+library(patchwork)
+library(cowplot)
+library(circlize)
+```
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/")
+source("/home/ivanbarbera/disk/rabbit/scRNA/WGCNA/helpers_scripts/wgcna_helpers.R")
+```
+
+```{r}
+theme_set(theme_cowplot())
+set.seed(0)
+enableWGCNAThreads(nThreads = 15)
+```
+
+#male rabbit
+
+```{r}
+seurat_object <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+```{r}
+#Define variables for later use
+sample <- "sample"
+sample_origin <- "sample_name"
+cell_types_annotation <- "annotation_somatic_gonad_male_1.3_with_subs"
+reduction <- "scVI"
+```
+
+Prepare objects for the WGCNA
+```{r}
+seurat_object <- SetupForWGCNA(
+  seurat_object,
+  features = rownames(seurat_object),
+  wgcna_name = "rabbit_orthologues"
+)
+```
+
+```{r}
+# construct metacells  in each group
+seurat_object <- MetacellsByGroups(
+  seurat_obj = seurat_object,
+  group.by = c(sample, cell_types_annotation),
+  reduction = reduction,
+  k = 25,
+  max_shared = 10,
+  ident.group = cell_types_annotation
+)
+
+# normalize metacell expression matrix:
+seurat_object <- NormalizeMetacells(seurat_object)
+```
+
+```{r}
+# Get valid clusters (passing min of cells)
+mcells <-GetMetacellObject(seurat_object)
+valid.clusters <- unique(mcells[[]][[cell_types_annotation]])
+```
+
+```{r}
+seurat_object <- SetDatExpr(
+  seurat_object,
+  group_name = valid.clusters,
+  group.by = cell_types_annotation,
+  assay = 'RNA',
+  layer = 'counts'
+)
+```
+
+```{r}
+# Test different soft powers:
+seurat_object <- TestSoftPowers(
+  seurat_object,
+  networkType = 'signed'
+)
+```
+
+#Load the object coming from the script run in bash
+```{r}
+#seurat_object <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_with_softpowers.RDS")
+```
+
+```{r}
+# plot the results:
+plot_list <- PlotSoftPowers(seurat_object)
+
+# assemble with patchwork
+wrap_plots(plot_list, ncol=2)
+```
+
+#This was also run in another script in bash due to the long running time
+
+```{r}
+# construct co-expression network:
+seurat_object <- hdWGCNA::ConstructNetwork(
+  seurat_object,
+  wgcna_name = "rabbit_orthologues",
+  minModuleSize = 20,
+  soft_power = 4, #Important to set the correct soft_power
+  tom_name = "annotation_somatic_gonad_rabbit_male_TOM.rda",
+  overwrite_tom = TRUE
+)
+```
+
+
+```{r}
+# need to run ScaleData first or else harmony throws an error:
+seurat_object <- ScaleData(seurat_object, features=Features(seurat_object))
+
+# compute all MEs in the full single-cell dataset
+seurat_object <- ModuleEigengenes(
+ seurat_object,
+ group.by.vars=sample
+)
+```
+
+```{r}
+seurat_object[["WGCNA"]] <- Seurat::CreateAssayObject(
+  data = t(hdWGCNA::GetMEs(seurat_object))
+)
+```
+
+```{r}
+PlotDendrogram(seurat_object, main='hdWGCNA Dendrogram')
+```
+
+#Save the object
+```{r}
+saveRDS(seurat_object, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2_with_WGCNA.RDS")
+```
+
+```{r}
+seurat_object <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2_with_WGCNA.RDS")
+```
+
+
+
+```{r}
+ModuleViolinPlot(
+  seurat_object,
+  group.by = cell_types_annotation,
+  palette = colours
+) +
+  plot_annotation(title = "MEs")
+
+ggsavePdfPng(
+  "WGCNA_figures/violin_plots_male_rabbit_orthologues_WGCNA",
+  width = 10,
+  height = 50,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleFeaturePlot(seurat_object) +
+  plot_annotation(title = "MEs")
+
+ggsavePdfPng(
+  "WGCNA_figures/features_plots_male_rabbit_orthologues_WGCNA",
+  width = 10,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+```{r}
+seurat_object <- ModuleConnectivity(seurat_object, group.by = c(cell_types_annotation), group_name = valid.clusters)
+```
+
+```{r}
+# plot genes ranked by kME for each module
+PlotKMEs(seurat_object, ncol=5)
+```
+
+
+```{r}
+# Load names of modules
+module_names <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/module_colours_to_names_male_orthologues_rabbit_v2.yaml") %>%
+  unlist()
+
+seurat_object <- RenameModules(seurat_object, module_names)
+```
+
+```{r}
+#Get kMEs
+tfs <- data.table::fread(
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/allTFs_mm.txt",
+  sep = "\t",
+  header = FALSE,
+  col.names = "tf"
+) %>%
+  dplyr::pull(tf) %>% toupper() #It is only used for identifying the genes as TFs
+
+seurat_object_modules <- RetrieveKMEnew2(
+  seurat.object = seurat_object,
+  module.names = module_names,
+  tfs = tfs
+)
+
+data.table::fwrite(
+  seurat_object_modules,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/male_rabbit_orthologues_kMEs_v2.tsv",
+  sep = "\t"
+)
+```
+
+```{r}
+HubGenesBarplot(
+  module.df = seurat_object_modules,
+  top = 20
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_barplots_male_rabbit_orthologues_WGCNA",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_modules,
+  top = 15,
+  tf = TRUE
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_only_TFs_barplots_male_rabbit_orthologues_WGCNA",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+#Generate plots for some particular cell types
+
+```{r}
+ModuleViolinPlotNew(
+  seurat_object,
+  group.by = cell_types_annotation,
+  palette = colours,
+  module = "Supporting-like I",
+  title = "Supporting-like cells module I"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_male_rabbit_WGCNA_SLC_module_I",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleViolinPlotNew(
+  seurat_object,
+  group.by = cell_types_annotation,
+  palette = colours,
+  module = "Supporting-like II",
+  title = "Supporting-like cells module II"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_male_rabbit_WGCNA_SLC_module_II",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleFeaturePlotNew(
+  seurat_object,
+  module = "Supporting-like I",
+  size = 0.1
+)
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/feature_plots_male_rabbit_WGCNA_SLC_module_I",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleFeaturePlotNew(
+  seurat_object,
+  module = "Supporting-like II",
+  size = 0.1
+)
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/feature_plots_male_rabbit_WGCNA_SLC_module_II",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+```{r}
+seurat_object_modules_subset <- filter(seurat_object_modules, module_kME == "Supporting-like I")
+HubGenesBarplot(
+  module.df = seurat_object_modules_subset,
+  top = 20,
+  ncol = 1
+) + ggtitle("Top 15 genes Supporting-like module I")
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/hub_genes_barplots_male_rabbit_WGCNA_SLC_module_I",
+  width = 10,
+  height = 7,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_modules_subset,
+  top = 20,
+  tf = TRUE, 
+  ncol = 1
+) + ggtitle("Top 15 TFs Supporting-like module I")
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/hub_genes_only_TFs_barplots_male_rabbit_WGCNA_SLC_module_I",
+  width = 10,
+  height = 7,
+  limitsize = FALSE
+)
+
+```
+
+
+#Get the umap of the network
+```{r}
+seurat_object <- RunModuleUMAP(
+  seurat_object,
+  n_hubs = 30
+)
+```
+
+```{r}
+# get the hub gene UMAP table from the seurat object
+umap_df <- GetModuleUMAP(seurat_object)
+
+#Include the names of the modules
+module_names_df <- data.frame( color = names(module_names), module_names = as.character(module_names), stringsAsFactors = FALSE)
+
+umap_df <- umap_df %>%
+  mutate(module = as.character(module)) %>%
+  left_join(module_names_df, by = c("module" = "color"))
+```
+
+```{r}
+#Assign colours to the modules for the plotting
+colours_of_modules <- data.frame(module_names = as.character(module_names), colours_assigned = c("#D07D5F", "#366098", "#C6E5E2", "#A9A9A9", "#A9A9A9", "#A9A9A9", "#A9A9A9", "#C0A075", "#C0A075", "#A9A9A9", "#C0A075", "#92D7A7", "#92D7A7", "#FFDAB9","#A9A9A9", "#A9A9A9", "grey", "#A9A9A9", "#A9A9A9", "#A9A9A9", "#A9A9A9", "darkred", "#A9A9A9"))
+umap_df <- umap_df %>%
+  left_join(colours_of_modules, by = c("module_names" = "module_names"))
+```
+
+
+```{r}
+umap_df2 <- umap_df %>%
+  filter(!grepl("^Broad", module_names),
+         !grepl("^grey", module, ignore.case = TRUE)) %>%
+  filter(gene %in% tfs) %>% 
+  group_by(module, module_names, colours_assigned) %>%
+  arrange(desc(kME)) %>%
+  slice_head(n = 5) %>%
+  ungroup() %>%
+  mutate(
+    text_col = sapply(colours_assigned, function(h) if(mean(col2rgb(h)) < 128) "white" else "black"),
+    label = paste0(gene, " (", module_names, ")")
+  ) %>%
+  select(gene, label, UMAP1, UMAP2, module, module_names, colours_assigned, text_col, kME)
+
+p2 <- ggplot(umap_df, aes(x = UMAP1, y = UMAP2)) +
+  geom_point(aes(color = colours_assigned), size = umap_df$kME*5, alpha = 0.9) +
+  scale_color_identity() +
+  geom_label_repel(
+    data = umap_df2,
+    aes(x = UMAP1, y = UMAP2, label = label, fill = colours_assigned, color = text_col),
+    label.size = 0.15,
+    size = 3.0,
+    box.padding = 0.35,
+    point.padding = 0.4,
+    segment.size = 0.35,
+    segment.color = "grey50",
+    show.legend = FALSE
+  ) +
+  scale_fill_identity() +
+  scale_color_identity() +
+  umap_theme() +
+  theme(legend.position = "none")
+
+print(p2)
+ggsave("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/wgcna_umap_network_male_rabbit.svg", plot = p2, device = "svg", width = 12, height = 10, units = "in")
+
+```
+
+```{r}
+ModuleMEHeatmap2(
+  seurat.wgcna = seurat_object,
+  group.by = cell_types_annotation,
+  patterns = c("grey", "Broad"),
+  palette = colours,
+  scale = "none",
+  file = "WGCNA_figures/heatmap_hub_genes_barplots_male_rabbit_WGCNA_rabbit_projection.svg",
+  height = 6,
+  width = 6
+)
+
+```
+
+
+### Project to query WGCNA (mouse)
+
+Load male mouse data
+
+```{r}
+seurat_object_mouse <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+Project modules
+
+```{r}
+cell_types_annotation_mouse <- "annotation_somatic_gonad_male_1.5"
+sample_origin_mouse <- "orig.ident"
+```
+
+
+```{r}
+seurat_object_mouse <- ScaleData(seurat_object_mouse, features=Features(seurat_object_mouse))
+
+seurat_object_mouse_wgcna <- ProjectWGCNA(
+  seurat.object = seurat_object_mouse,
+  reference.wgcna = seurat_object,
+  clustering.groups = cell_types_annotation_mouse,
+  group.by.vars = sample_origin_mouse,
+  projection.name = "rabbit_projection"
+)
+
+seurat_object_mouse_wgcna[["WGCNA"]] <- Seurat::CreateAssayObject(
+  t(hdWGCNA::GetMEs(seurat_object_mouse_wgcna, wgcna_name = "rabbit_projection"))
+)
+
+#Save the object
+saveRDS(seurat_object_mouse_wgcna, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2_projection_of_rabbit.RDS")
+```
+
+
+### Projected expression
+
+Prepare for plotting
+```{r}
+seurat_object_mouse_wgcna <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2_projection_of_rabbit.RDS")
+```
+
+```{r}
+seurat_object_mouse_wgcna <- RenameModules(seurat_object_mouse_wgcna, module_names)
+```
+
+Violin plot
+
+```{r}
+ModuleViolinPlot(
+  seurat_object_mouse_wgcna,
+  group.by = cell_types_annotation_mouse,
+  palette = colours
+) +
+  plot_annotation(title = "Rabbit MEs -> mouse")
+
+ggsavePdfPng(
+  "WGCNA_figures/violin_plots_male_mouse_orthologues_WGCNA_rabbit_projections",
+  width = 10,
+  height = 50,
+  limitsize = FALSE
+)
+```
+
+#Generate plots for some particular cell types
+
+```{r}
+ModuleViolinPlotNew(
+  seurat_object_mouse_wgcna,
+  group.by = cell_types_annotation_mouse,
+  palette = colours,
+  module = "Supporting-like I",
+  title = "Supporting-like rabbit module I projection into mouse"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_male_mouse_WGCNA_SLC_module_I_rabbit_projection",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+### Projected kME
+
+```{r}
+seurat_object_mouse_wgcna_modules <- RetrieveKMEnew2(
+  seurat.object = seurat_object_mouse_wgcna,
+  module.names = module_names,
+  tfs = tfs
+)
+
+data.table::fwrite(
+  seurat_object_mouse_wgcna_modules,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/male_mouse_orthologues_kMEs_rabbit_projection_v2.tsv",
+  sep = "\t"
+)
+```
+
+```{r}
+HubGenesBarplot(
+  module.df = seurat_object_mouse_wgcna_modules,
+  top = 20
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_barplots_male_mouse_orthologues_WGCNA_rabbit_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_mouse_wgcna_modules,
+  top = 15,
+  tf = TRUE
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_only_TFs_barplots_male_mouse_orthologues_WGCNA_rabbit_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleMEHeatmap(
+  seurat.wgcna = seurat_object_mouse_wgcna,
+  group.by = cell_types_annotation_mouse,
+  patterns = c("grey", "Broad"),
+  palette = colours,
+  scale = "none",
+  file = "WGCNA_figures/heatmap_hub_genes_barplots_male_mouse_WGCNA_rabbit_projection.svg",
+  height = 6,
+  width = 6
+)
+
+```
+
+
+#Scatter plot for comparing kME values of the projected modules
+#Prepare the data
+```{r}
+modules_comparison <- CompareKMEnew(kme1 = seurat_object_modules, kme2 = seurat_object_mouse_wgcna_modules, species1 = "male_rabbit", species2 = "male_mouse")
+
+data.table::fwrite(
+  modules_comparison,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_male_rabbit_male_mouse_orthologues_kMEs_rabbit_projection_v2.tsv",
+  sep = "\t"
+)
+
+modules_comparison <- read.table(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_male_rabbit_male_mouse_orthologues_kMEs_rabbit_projection_v2.tsv",sep = "\t", header = TRUE)
+```
+
+```{r}
+species1 <- "male_rabbit"
+species2 <- "male_mouse"
+module_name <- "Supporting-like I"
+pdf_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_male_rabbit_male_mouse_rabbit_projection_SLC.pdf"
+svg_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_male_rabbit_male_mouse_rabbit_projection_SLC.svg"
+highlghited_genes <- c("PAX8", "CYP17A1", "STAR", "CYP11A1", "TBX1", "AR", "FOXO1", "SATB1", "TBL1XR1", "MSI1", "TGIF2", "SOX5")
+title = paste0("kME comparison '", module_name, "' module")
+x = paste0("kME (", "male rabbit", ")")
+y = paste0("kME (", "male mouse", ")")
+
+#Visualize here
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "mouse only")
+
+#Save
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "mouse only", pdf_path, svg_path)
+```
+
+```{r}
+#Visualize here
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "mouse only")
+
+#Save
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "mouse only", pdf_path, svg_path)
+```
+
+### Project to query WGCNA (human)
+
+Load male human data
+
+```{r}
+seurat_object_human <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+Project modules
+
+```{r}
+cell_types_annotation_human <- "annotation_somatic_gonad_male_1.5"
+sample_origin_human <- "sample"
+```
+
+
+```{r}
+seurat_object_human <- ScaleData(seurat_object_human, features=Features(seurat_object_human))
+
+seurat_object_human_wgcna <- ProjectWGCNA(
+  seurat.object = seurat_object_human,
+  reference.wgcna = seurat_object,
+  clustering.groups = cell_types_annotation_human,
+  group.by.vars = sample_origin_human,
+  projection.name = "rabbit_projection"
+)
+
+seurat_object_human_wgcna[["WGCNA"]] <- Seurat::CreateAssayObject(
+  t(hdWGCNA::GetMEs(seurat_object_human_wgcna, wgcna_name = "rabbit_projection"))
+)
+
+#Save the object
+saveRDS(seurat_object_human_wgcna, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2_projection_of_rabbit.RDS")
+```
+
+### Projected expression
+
+Prepare for plotting
+```{r}
+seurat_object_human_wgcna <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2_projection_of_rabbit.RDS")
+```
+
+```{r}
+seurat_object_human_wgcna <- RenameModules(seurat_object_human_wgcna, module_names)
+```
+
+Violin plot
+
+```{r}
+ModuleViolinPlot(
+  seurat_object_human_wgcna,
+  group.by = cell_types_annotation_human,
+  palette = colours
+) +
+  plot_annotation(title = "Rabbit MEs -> human")
+
+ggsavePdfPng(
+  "WGCNA_figures/violin_plots_male_human_orthologues_WGCNA_rabbit_projections",
+  width = 10,
+  height = 50,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleMEHeatmap(
+  seurat.wgcna = seurat_object_human_wgcna,
+  group.by = cell_types_annotation_human,
+  patterns = c("grey", "Broad"),
+  palette = colours,
+  scale = "none",
+  file = "WGCNA_figures/heatmap_hub_genes_barplots_male_human_WGCNA_rabbit_projection.svg",
+  height = 6,
+  width = 6
+)
+
+```
+
+
+#Generate plots for some particular cell types
+
+```{r}
+ModuleViolinPlotNew(
+  seurat_object_human_wgcna,
+  group.by = cell_types_annotation_human,
+  palette = colours,
+  module = "Supporting-like I",
+  title = "Supporting-like rabbit module I projection into human"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_male_human_WGCNA_SLC_module_I_rabbit_projection",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+### Projected kME
+
+```{r}
+seurat_object_human_wgcna_modules <- RetrieveKMEnew2(
+  seurat.object = seurat_object_human_wgcna,
+  module.names = module_names,
+  tfs = tfs
+)
+
+data.table::fwrite(
+  seurat_object_human_wgcna_modules,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/male_human_orthologues_kMEs_rabbit_projection_v2.tsv",
+  sep = "\t"
+)
+```
+
+```{r}
+HubGenesBarplot(
+  module.df = seurat_object_human_wgcna_modules,
+  top = 20
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_barplots_male_human_orthologues_WGCNA_rabbit_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_human_wgcna_modules,
+  top = 15,
+  tf = TRUE
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_only_TFs_barplots_male_human_orthologues_WGCNA_rabbit_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+#Scatter plot for comparing kME values of the projected modules
+#Prepare the data
+```{r}
+modules_comparison <- CompareKMEnew(kme1 = seurat_object_modules, kme2 = seurat_object_human_wgcna_modules, species1 = "male_rabbit", species2 = "male_human")
+
+data.table::fwrite(
+  modules_comparison,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_male_rabbit_male_human_orthologues_kMEs_rabbit_projection_v2.tsv",
+  sep = "\t"
+)
+
+modules_comparison <- read.table(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_male_rabbit_male_human_orthologues_kMEs_rabbit_projection_v2.tsv",sep = "\t", header = TRUE)
+```
+
+
+```{r}
+species1 <- "male_rabbit"
+species2 <- "male_human"
+module_name <- "Supporting-like I"
+pdf_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_male_rabbit_male_human_rabbit_projection_SLC.pdf"
+svg_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_male_rabbit_male_human_rabbit_projection_SLC.svg"
+highlghited_genes <- c("PAX8", "CYP17A1", "STAR", "CYP11A1", "TBX1", "AR", "FOXO1", "SATB1", "TBL1XR1", "MSI1", "TGIF2", "SOX5")
+title = paste0("kME comparison '", module_name, "' module")
+x = paste0("kME (", "male rabbit", ")")
+y = paste0("kME (", "male human", ")")
+
+#Visualize here
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "human only")
+
+#Save
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "human only", pdf_path, svg_path)
+```
+
+```{r}
+#Visualize here
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "human only")
+
+#Save
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "human only", pdf_path, svg_path)
+```
+
+### Project to query WGCNA (turtle)
+
+Load male turtle data
+
+```{r}
+seurat_object_turtle <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+Project modules
+
+```{r}
+cell_types_annotation_turtle <- "my_annotation"
+sample_origin_turtle <- "sample"
+```
+
+
+```{r}
+seurat_object_turtle <- ScaleData(seurat_object_turtle, features=Features(seurat_object_turtle))
+
+seurat_object_turtle_wgcna <- ProjectWGCNA(
+  seurat.object = seurat_object_turtle,
+  reference.wgcna = seurat_object,
+  clustering.groups = cell_types_annotation_turtle,
+  group.by.vars = sample_origin_turtle,
+  projection.name = "rabbit_projection"
+)
+
+seurat_object_turtle_wgcna[["WGCNA"]] <- Seurat::CreateAssayObject(
+  t(hdWGCNA::GetMEs(seurat_object_turtle_wgcna, wgcna_name = "rabbit_projection"))
+)
+
+#Save the object
+saveRDS(seurat_object_turtle_wgcna, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2_projection_of_rabbit.RDS")
+```
+
+
+### Projected expression
+
+Prepare for plotting
+```{r}
+seurat_object_turtle_wgcna <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2_projection_of_rabbit.RDS")
+```
+
+```{r}
+seurat_object_turtle_wgcna <- RenameModules(seurat_object_turtle_wgcna, module_names)
+```
+
+Violin plot
+
+```{r}
+ModuleViolinPlot(
+  seurat_object_turtle_wgcna,
+  group.by = cell_types_annotation_turtle,
+  palette = colours
+) +
+  plot_annotation(title = "Rabbit MEs -> turtle")
+
+ggsavePdfPng(
+  "WGCNA_figures/violin_plots_male_turtle_orthologues_WGCNA_rabbit_projections",
+  width = 10,
+  height = 50,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleMEHeatmap(
+  seurat.wgcna = seurat_object_turtle_wgcna,
+  group.by = cell_types_annotation_turtle,
+  patterns = c("grey", "Broad"),
+  palette = colours,
+  scale = "none",
+  file = "WGCNA_figures/heatmap_hub_genes_barplots_male_turtle_WGCNA_rabbit_projection.svg",
+  height = 6,
+  width = 6
+)
+
+```
+
+#Generate plots for some particular cell types
+
+```{r}
+ModuleViolinPlotNew(
+  seurat_object_turtle_wgcna,
+  group.by = cell_types_annotation_turtle,
+  palette = colours,
+  module = "Supporting-like I",
+  title = "Supporting-like rabbit module I projection into turtle"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_male_turtle_WGCNA_SLC_module_I_rabbit_projection",
+  width = 10,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+### Projected kME
+
+```{r}
+seurat_object_turtle_wgcna_modules <- RetrieveKMEnew2(
+  seurat.object = seurat_object_turtle_wgcna,
+  module.names = module_names,
+  tfs = tfs
+)
+
+data.table::fwrite(
+  seurat_object_turtle_wgcna_modules,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/male_turtle_orthologues_kMEs_rabbit_projection_v2.tsv",
+  sep = "\t"
+)
+```
+
+```{r}
+HubGenesBarplot(
+  module.df = seurat_object_turtle_wgcna_modules,
+  top = 20
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_barplots_male_turtle_orthologues_WGCNA_rabbit_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_turtle_wgcna_modules,
+  top = 15,
+  tf = TRUE
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_only_TFs_barplots_male_turtle_orthologues_WGCNA_rabbit_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+#Scatter plot for comparing kME values of the projected modules
+#Prepare the data
+```{r}
+modules_comparison <- CompareKMEnew(kme1 = seurat_object_modules, kme2 = seurat_object_turtle_wgcna_modules, species1 = "male_rabbit", species2 = "male_turtle")
+
+data.table::fwrite(
+  modules_comparison,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_male_rabbit_male_turtle_orthologues_kMEs_rabbit_projection_v2.tsv",
+  sep = "\t"
+)
+
+modules_comparison <- read.table(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_male_rabbit_male_turtle_orthologues_kMEs_rabbit_projection_v2.tsv",sep = "\t", header = TRUE)
+```
+
+
+```{r}
+species1 <- "male_rabbit"
+species2 <- "male_turtle"
+module_name <- "Supporting-like I"
+pdf_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_male_rabbit_male_turtle_rabbit_projection_SLC.pdf"
+svg_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_male_rabbit_male_turtle_rabbit_projection_SLC.svg"
+highlghited_genes <- c("PAX8", "CYP17A1", "STAR", "CYP11A1", "TBX1", "AR", "FOXO1", "SATB1", "TBL1XR1", "MSI1", "TGIF2", "SOX5")
+title = paste0("kME comparison '", module_name, "' module")
+x = paste0("kME (", "male rabbit", ")")
+y = paste0("kME (", "male turtle", ")")
+
+#Visualize here
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "turtle only")
+
+#Save
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "turtle only", pdf_path, svg_path)
+```
+
+```{r}
+#Visualize here
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "turtle only")
+
+#Save
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "rabbit only", "turtle only", pdf_path, svg_path)
+```
+
+
+

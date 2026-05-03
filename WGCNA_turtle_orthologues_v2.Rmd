@@ -1,0 +1,646 @@
+---
+title: "WGCNA_turtle_orthologues_v2"
+output: html_document
+date: "2026-01-05"
+---
+
+```{r}
+library(tidyverse)
+library(hdWGCNA)
+library(Seurat)
+library(SeuratDisk)
+library(data.table)
+library(tibble)
+library(WGCNA)
+library(patchwork)
+library(cowplot)
+library(circlize)
+```
+
+Helper functions
+```{r}
+h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
+  
+  #Convert h5ad to h5seurat
+  SeuratDisk::Convert(h5ad_path, dest = "h5seurat", overwrite = TRUE)
+  
+  #Load h5seurat
+  h5seurat_path <- sub("\\.h5ad$", ".h5seurat", h5ad_path, ignore.case = TRUE)
+  seurat_object <- SeuratDisk::LoadH5Seurat(h5seurat_path, meta.data = FALSE, misc = FALSE)
+  
+  #Load metadata
+  tsv_path <- sub("\\.h5ad$", ".tsv", h5ad_path, ignore.case = TRUE)
+  seurat_metadata <- data.table::fread(tsv_path, data.table = FALSE)
+  rownames(seurat_metadata) <- as.character(seurat_metadata[[1]])
+  seurat_metadata[[1]] <- NULL
+  
+  #Add metadata
+  seurat_object <- Seurat::AddMetaData(seurat_object, seurat_metadata)
+  seurat_object
+}
+```
+
+Load palette of colours
+```{r}
+colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- unlist(colours, use.names = TRUE)
+```
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/")
+source("/home/ivanbarbera/disk/rabbit/scRNA/WGCNA/helpers_scripts/wgcna_helpers.R")
+```
+
+```{r}
+theme_set(theme_cowplot())
+set.seed(0)
+enableWGCNAThreads(nThreads = 5)
+```
+
+
+#All turtle
+```{r}
+seurat_object_turtle <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_turtle_all_stages_scvi_annotated_all_for_WGCNA.h5ad")
+```
+
+```{r}
+turtle_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+turtle_mapped_genes <- make.unique(turtle_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_turtle@assays$RNA$data <- seurat_object_turtle@assays$normalised$data
+
+seurat_object_turtle@assays$normalised <- NULL
+seurat_object_turtle@reductions$umap <- NULL
+seurat_object_turtle@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_turtle@assays$RNA@counts) <- turtle_mapped_genes
+rownames(seurat_object_turtle@assays$RNA@data) <- turtle_mapped_genes
+rownames(seurat_object_turtle@assays$RNA@meta.features) <- turtle_mapped_genes
+Features(seurat_object_turtle)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_turtle <- intersect(rownames(seurat_object_turtle), intersect_genes)
+
+seurat_object_turtle_filtered <- subset(seurat_object_turtle, features = present_genes_turtle)
+
+#Save
+saveRDS(seurat_object_turtle_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_all_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+#Turtle
+
+```{r}
+seurat_object <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_all_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+```{r}
+#Define variables for later use
+sample <- "sample"
+sample_origin <- "sample"
+cell_types_annotation <- "my_annotation"
+reduction <- "scVI"
+```
+
+Prepare objects for the WGCNA
+```{r}
+seurat_object <- SetupForWGCNA(
+  seurat_object,
+  features = rownames(seurat_object),
+  wgcna_name = "turtle_orthologues"
+)
+```
+
+```{r}
+# construct metacells  in each group
+seurat_object <- MetacellsByGroups(
+  seurat_obj = seurat_object,
+  group.by = c(sample, cell_types_annotation),
+  reduction = reduction,
+  k = 25,
+  max_shared = 10,
+  ident.group = cell_types_annotation
+)
+
+# normalize metacell expression matrix:
+seurat_object <- NormalizeMetacells(seurat_object)
+```
+
+```{r}
+# Get valid clusters (passing min of cells)
+mcells <-GetMetacellObject(seurat_object)
+valid.clusters <- unique(mcells[[]][[cell_types_annotation]])
+```
+
+```{r}
+seurat_object <- SetDatExpr(
+  seurat_object,
+  group_name = valid.clusters,
+  group.by = cell_types_annotation,
+  assay = 'RNA',
+  layer = 'counts'
+)
+```
+
+```{r}
+# Test different soft powers:
+seurat_object <- TestSoftPowers(
+  seurat_object,
+  networkType = 'signed'
+)
+```
+
+
+
+```{r}
+# plot the results:
+plot_list <- PlotSoftPowers(seurat_object)
+
+# assemble with patchwork
+wrap_plots(plot_list, ncol=2)
+```
+
+#This was also run in another script in bash due to the long running time
+
+```{r}
+# construct co-expression network:
+seurat_object <- hdWGCNA::ConstructNetwork(
+  seurat_object,
+  wgcna_name = "turtle_orthologues",
+  minModuleSize = 20,
+  soft_power = 7, #Important to set the correct soft_power
+  tom_name = "annotation_somatic_gonad_turtle_all_TOM.rda",
+  overwrite_tom = TRUE
+)
+```
+
+```{r}
+# need to run ScaleData first or else harmony throws an error:
+seurat_object <- ScaleData(seurat_object, features=Features(seurat_object))
+
+# compute all MEs in the full single-cell dataset
+seurat_object <- ModuleEigengenes(
+ seurat_object,
+ group.by.vars=sample
+)
+```
+
+```{r}
+seurat_object[["WGCNA"]] <- Seurat::CreateAssayObject(
+  data = t(hdWGCNA::GetMEs(seurat_object))
+)
+```
+
+```{r}
+PlotDendrogram(seurat_object, main='hdWGCNA Dendrogram')
+```
+
+
+#Save the object
+```{r}
+saveRDS(seurat_object, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_all_for_WGCNA_orthologues_genes_v2_with_WGCNA.RDS")
+```
+
+```{r}
+seurat_object <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_all_for_WGCNA_orthologues_genes_v2_with_WGCNA.RDS")
+```
+
+```{r}
+ModuleViolinPlot(
+  seurat_object,
+  group.by = cell_types_annotation,
+  palette = colours
+) +
+  plot_annotation(title = "MEs")
+
+ggsavePdfPng(
+  "WGCNA_figures/violin_plots_all_turtle_orthologues_WGCNA",
+  width = 10,
+  height = 50,
+  limitsize = FALSE
+)
+```
+
+```{r}
+seurat_object <- ModuleConnectivity(seurat_object, group.by = c(cell_types_annotation), group_name = valid.clusters)
+```
+
+```{r}
+# plot genes ranked by kME for each module
+PlotKMEs(seurat_object, ncol=5)
+```
+
+
+```{r}
+# Load names of modules
+module_names <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/module_colours_to_names_all_orthologues_turtle_v2.yaml") %>%
+  unlist()
+
+seurat_object <- RenameModules(seurat_object, module_names)
+```
+
+```{r}
+#Get kMEs
+tfs <- data.table::fread(
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/allTFs_mm.txt",
+  sep = "\t",
+  header = FALSE,
+  col.names = "tf"
+) %>%
+  dplyr::pull(tf) %>% toupper() #It is only used for identifying the genes as TFs
+
+seurat_object_modules <- RetrieveKMEnew2(
+  seurat.object = seurat_object,
+  module.names = module_names,
+  tfs = tfs
+)
+
+data.table::fwrite(
+  seurat_object_modules,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/all_turtle_orthologues_kMEs_v2.tsv",
+  sep = "\t"
+)
+```
+
+```{r}
+HubGenesBarplot(
+  module.df = seurat_object_modules,
+  top = 20
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_barplots_all_turtle_orthologues_WGCNA",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_modules,
+  top = 15,
+  tf = TRUE
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_only_TFs_barplots_all_turtle_orthologues_WGCNA",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+```{r}
+ModuleMEHeatmap(
+  seurat.wgcna = seurat_object,
+  group.by = cell_types_annotation,
+  patterns = c("grey", "Broad"),
+  palette = colours,
+  scale = "none",
+  file = "WGCNA_figures/heatmap_hub_genes_barplots_all_turtle_WGCNA.svg",
+  height = 6,
+  width = 6
+)
+```
+
+Get the violin plot for only one cell type
+```{r}
+ModuleViolinPlotNew(
+  seurat_object,
+  group.by = cell_types_annotation,
+  palette = colours,
+  module = "Pax2+ mesenchyme",
+  title = "Pax2+ mesenchyme module"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_all_turtle_WGCNA_Pax2_mesenchyme_module",
+  width = 8,
+  height = 5,
+  limitsize = FALSE
+)
+```
+
+#Get the umap of the network
+```{r}
+seurat_object <- RunModuleUMAP(
+  seurat_object,
+  n_hubs = 30
+)
+```
+
+```{r}
+# get the hub gene UMAP table from the seurat object
+umap_df <- GetModuleUMAP(seurat_object)
+
+#Include the names of the modules
+module_names_df <- data.frame( color = names(module_names), module_names = as.character(module_names), stringsAsFactors = FALSE)
+
+umap_df <- umap_df %>%
+  mutate(module = as.character(module)) %>%
+  left_join(module_names_df, by = c("module" = "color"))
+```
+
+```{r}
+#Assign colours to the modules for the plotting
+colours_of_modules <- data.frame(module_names = as.character(module_names), colours_assigned = c("#A9A9A9", "#FFDAB9", "#FFDAB9", "#A9A9A9", "#A9A9A9", "#C0A075", "#C0A075", "#92D7A7", "#A9A9A9", "#A9A9A9", "darkred", "#A9A9A9", "#A9A9A9", "#366098", "#D5C6E0", "grey", "#C6E5E2", "#C6E5E2", "#C6E5E2"))
+umap_df <- umap_df %>%
+  left_join(colours_of_modules, by = c("module_names" = "module_names"))
+```
+
+
+```{r}
+umap_df2 <- umap_df %>%
+  filter(!grepl("^Broad", module_names),
+         !grepl("^grey", module, ignore.case = TRUE)) %>%
+  filter(gene %in% tfs) %>% 
+  group_by(module, module_names, colours_assigned) %>%
+  arrange(desc(kME)) %>%
+  slice_head(n = 5) %>%
+  ungroup() %>%
+  mutate(
+    text_col = sapply(colours_assigned, function(h) if(mean(col2rgb(h)) < 128) "white" else "black"),
+    label = paste0(gene, " (", module_names, ")")
+  ) %>%
+  select(gene, label, UMAP1, UMAP2, module, module_names, colours_assigned, text_col, kME)
+
+p2 <- ggplot(umap_df, aes(x = UMAP1, y = UMAP2)) +
+  geom_point(aes(color = colours_assigned), size = umap_df$kME*5, alpha = 0.9) +
+  scale_color_identity() +
+  geom_label_repel(
+    data = umap_df2,
+    aes(x = UMAP1, y = UMAP2, label = label, fill = colours_assigned, color = text_col),
+    label.size = 0.15,
+    size = 3.0,
+    box.padding = 0.35,
+    point.padding = 0.4,
+    segment.size = 0.35,
+    segment.color = "grey50",
+    show.legend = FALSE
+  ) +
+  scale_fill_identity() +
+  scale_color_identity() +
+  umap_theme() +
+  theme(legend.position = "none")
+
+print(p2)
+ggsave("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/wgcna_umap_network_all_turtle.svg", plot = p2, device = "svg", width = 10, height = 8, units = "in")
+
+```
+
+
+### Project to query WGCNA (rabbit)
+
+#Load all rabbit data
+```{r}
+seurat_object_rabbit <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_all_for_R_plots_v2.h5ad")
+```
+
+```{r}
+rabbit_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+rabbit_mapped_genes <- make.unique(rabbit_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_rabbit@assays$RNA$data <- seurat_object_rabbit@assays$normalised$data
+
+seurat_object_rabbit@assays$normalised <- NULL
+seurat_object_rabbit@reductions$umap <- NULL
+seurat_object_rabbit@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_rabbit@assays$RNA@counts) <- rabbit_mapped_genes
+rownames(seurat_object_rabbit@assays$RNA@data) <- rabbit_mapped_genes
+rownames(seurat_object_rabbit@assays$RNA@meta.features) <- rabbit_mapped_genes
+Features(seurat_object_rabbit)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_rabbit <- intersect(rownames(seurat_object_rabbit), intersect_genes)
+
+seurat_object_rabbit_filtered <- subset(seurat_object_rabbit, features = present_genes_rabbit)
+
+seurat_object_rabbit_filtered <- subset(seurat_object_rabbit_filtered, subset = annotation_union_v2 %notin% c("Adrenal Gland cells", "Endothelial cells", "Erythrocytes", "Germ cells", "Immune cells", "Meson. Mesenchyme", "Meson. Tubules", "Neuro", "Perivascular cells"))
+
+
+#Save
+saveRDS(seurat_object_rabbit_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_all_for_R_plots_v2.RDS")
+```
+
+
+Now start with the analysis
+```{r}
+seurat_object_rabbit <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_all_for_R_plots_v2.RDS")
+```
+
+Project modules
+
+```{r}
+sample_origin_rabbit <- "sample_name"
+cell_types_annotation_rabbit <- "annotation_union_v2"
+```
+
+
+```{r}
+seurat_object_rabbit <- ScaleData(seurat_object_rabbit, features=Features(seurat_object_rabbit))
+
+seurat_object_rabbit_wgcna <- ProjectWGCNA(
+  seurat.object = seurat_object_rabbit,
+  reference.wgcna = seurat_object,
+  clustering.groups = cell_types_annotation_rabbit,
+  group.by.vars = sample_origin_rabbit,
+  projection.name = "turtle_projection"
+)
+
+seurat_object_rabbit_wgcna[["WGCNA"]] <- Seurat::CreateAssayObject(
+  t(hdWGCNA::GetMEs(seurat_object_rabbit_wgcna, wgcna_name = "turtle_projection"))
+)
+
+#Save the object
+saveRDS(seurat_object_rabbit_wgcna, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_all_for_R_plots_projection_of_all_turtle_v2.RDS")
+```
+
+### Projected expression
+
+Prepare for plotting
+```{r}
+seurat_object_rabbit_wgcna <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_all_for_R_plots_projection_of_all_turtle_v2.RDS")
+```
+
+```{r}
+seurat_object_rabbit_wgcna <- RenameModules(seurat_object_rabbit_wgcna, module_names)
+```
+
+Violin plot
+
+```{r}
+ModuleViolinPlot(
+  seurat_object_rabbit_wgcna,
+  group.by = cell_types_annotation_rabbit,
+  palette = colours
+) +
+  plot_annotation(title = "Turtle MEs -> rabbit")
+
+ggsavePdfPng(
+  "WGCNA_figures/violin_plots_all_rabbit_orthologues_WGCNA_all_turtle_projections",
+  width = 12,
+  height = 50,
+  limitsize = FALSE
+)
+```
+
+
+
+```{r}
+ModuleMEHeatmap(
+  seurat.wgcna = seurat_object_rabbit_wgcna,
+  group.by = cell_types_annotation_rabbit,
+  patterns = c("grey", "Broad"),
+  palette = colours,
+  scale = "none",
+  file = "WGCNA_figures/heatmap_hub_genes_barplots_all_rabbit_WGCNA_all_turtle_projection.svg",
+  height = 6,
+  width = 6
+)
+
+```
+
+
+### Projected kME
+
+```{r}
+seurat_object_rabbit_wgcna_modules <- RetrieveKMEnew2(
+  seurat.object = seurat_object_rabbit_wgcna,
+  module.names = module_names,
+  tfs = tfs
+)
+
+data.table::fwrite(
+  seurat_object_rabbit_wgcna_modules,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/all_rabbit_orthologues_kMEs_all_turtle_projection_v2.tsv",
+  sep = "\t"
+)
+```
+
+```{r}
+HubGenesBarplot(
+  module.df = seurat_object_rabbit_wgcna_modules,
+  top = 20
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_barplots_all_rabbit_orthologues_WGCNA_all_turtle_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+
+
+HubGenesBarplot(
+  module.df = seurat_object_rabbit_wgcna_modules,
+  top = 15,
+  tf = TRUE
+)
+
+ggsavePdfPng(
+  file.prefix = "WGCNA_figures/hub_genes_only_TFs_barplots_all_rabbit_orthologues_WGCNA_all_turtle_projections",
+  width = 18,
+  height = 40,
+  limitsize = FALSE
+)
+```
+
+#Generate plots for some particular cell types
+
+```{r}
+ModuleViolinPlotNew(
+  seurat_object_rabbit_wgcna,
+  group.by = cell_types_annotation_rabbit,
+  palette = colours,
+  module = "Pax2+ mesenchyme",
+  title = "Pax2+ mesenchyme turtle module projection into rabbit"
+)
+
+ggsavePdfPng(
+  "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/violin_plots_all_rabbit_WGCNA_Pax2_mesenchyme_module_all_turtle_projection",
+  width = 13.5,
+  height = 6,
+  limitsize = FALSE
+)
+```
+
+
+#Scatter plot for comparing kME values of the projected modules
+#Prepare the data
+```{r}
+modules_comparison <- CompareKMEnew(kme1 = seurat_object_modules, kme2 = seurat_object_rabbit_wgcna_modules, species1 = "turtle", species2 = "rabbit")
+
+data.table::fwrite(
+  modules_comparison,
+  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_all_rabbit_orthologues_kMEs_all_turtle_projection_v2.tsv",
+  sep = "\t"
+)
+
+modules_comparison <- read.table(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/comparison_all_rabbit_orthologues_kMEs_all_turtle_projection_v2.tsv",sep = "\t", header = TRUE)
+```
+
+
+```{r}
+species1 <- "turtle"
+species2 <- "rabbit"
+module_name <- "Pax2+ mesenchyme"
+pdf_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_all_turtle_all_rabbit_turtle_projection_SLC.pdf"
+svg_path <- "/data/ivanbarbera/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/WGCNA_figures/kME_comparison_scatter_all_turtle_all_rabbit_turtle_projection_SLC.svg"
+highlghited_genes <- c("PAX8", "CYP17A1", "STAR", "CYP11A1", "TBX1", "AR", "PAX2")
+title = paste0("kME comparison '", module_name, "' module")
+x = paste0("kME (", "turtle", ")")
+y = paste0("kME (", "rabbit", ")")
+
+#Visualize here
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "turtle only", "rabbit only")
+
+#Save
+plot_kme_module_new(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "turtle only", "rabbit only", pdf_path, svg_path)
+```
+
+```{r}
+#Visualize here
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "turtle only", "rabbit only")
+
+#Save
+plot_kme_module_new_3(modules_comparison, species1, species2, module_name, highlghited_genes, title, x, y, "high in both", "turtle only", "rabbit only", pdf_path, svg_path)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,295 @@
+---
+title: "MetaNeighbor_only_female_rabbit_and_turtle"
+output: html_document
+date: "2025-08-29"
+---
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/")
+```
+
+
+```{r}
+library(Seurat)
+library(SingleCellExperiment)
+library(MetaNeighbor)
+library(dplyr)
+library(stringr)
+library(tidyr)
+library(ggplot2)
+library(tibble)
+library(RColorBrewer)
+library(pheatmap)
+```
+
+Load the seurat objects
+```{r}
+seurat_rabbit <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+seurat_turtle <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_female_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+```{r}
+seurat_rabbit@meta.data <- seurat_rabbit@meta.data %>%
+  mutate(
+    coarse_annotation = case_when(
+      annotation_somatic_gonad_female_1.5 == "Stromal Prog." ~ "Interstitial",
+      annotation_somatic_gonad_female_1.5 == "Early Interstitial/Stromal Prog." ~ "Interstitial",
+      annotation_somatic_gonad_female_1.5 == "Presupporting cells.1" ~ "Presupporting",
+      annotation_somatic_gonad_female_1.5 == "Presupporting cells.2" ~ "Presupporting",
+      annotation_somatic_gonad_female_1.5 == "Presupporting cells.3" ~ "Presupporting",
+      annotation_somatic_gonad_female_1.5 == "Early Pregranulosa I" ~ "Pregranulosa I",
+      annotation_somatic_gonad_female_1.5 == "Late Pregranulosa I" ~ "Pregranulosa I",
+      annotation_somatic_gonad_female_1.5 == "Coelomic Epithelial cells.1" ~ 'Coelomic Epithelial',
+      annotation_somatic_gonad_female_1.5 == "Coelomic Epithelial cells.2" ~ 'Coelomic Epithelial',
+      annotation_somatic_gonad_female_1.5 == "Early Supporting-like cells" ~ 'Supporting-like',
+      annotation_somatic_gonad_female_1.5 == "Late Supporting-like cells" ~ 'Supporting-like',
+      annotation_somatic_gonad_female_1.5 == "Surface Epithelial cells" ~ "Surface Epithelial",
+      TRUE ~ annotation_somatic_gonad_female_1.5
+    )
+  )
+
+seurat_rabbit$species <- "female rabbit"
+```
+
+
+```{r}
+seurat_turtle@meta.data <- seurat_turtle@meta.data %>%
+  mutate(
+    coarse_annotation = case_when(
+      my_annotation == "Interstitial Prog." ~ "Interstitial",
+      my_annotation == "Presupporting cells" ~ "Presupporting",
+      my_annotation == "Coelomic Epithelial cells" ~ 'Coelomic Epithelial',
+      my_annotation == "Sertoli I" ~ "Sertoli",
+      my_annotation == "Sertoli II" ~ "Sertoli",
+      TRUE ~ my_annotation
+    )
+  )
+
+seurat_turtle$species <- "female turtle"
+seurat_turtle$annotation_somatic_gonad_female_1.5 <- seurat_turtle$my_annotation
+```
+
+
+```{r}
+#Convert Seurat objects to SingleCellExperiment
+to_sce <- function(seurat_obj) {
+  sce <- as.SingleCellExperiment(seurat_obj)
+  return(sce)
+}
+
+sce_rabbit <- to_sce(seurat_rabbit)
+sce_turtle <- to_sce(seurat_turtle)
+```
+
+```{r}
+#Set the same metadata columns
+wanted_cols <- c("coarse_annotation", "species")
+sce_list   <- list(sce_rabbit, sce_turtle)
+
+prepare_sce <- function(sce, cols) {
+  miss <- setdiff(cols, colnames(colData(sce)))
+  if (length(miss)) {
+    stop("Metadata misssing in a SCE: ", paste(miss, collapse = ", "))
+  }
+  colData(sce) <- colData(sce)[, cols, drop = FALSE]
+  reducedDims(sce) <- SimpleList()
+  altExpNames(sce) <- character(0)
+  metadata(sce) <- list()
+  return(sce)
+}
+
+sce_clean <- lapply(sce_list, prepare_sce, cols = wanted_cols)
+
+sce_combined <- do.call(cbind, sce_clean)
+```
+
+```{r}
+get_expr_mat <- function(sce) {
+  assay(sce, "logcounts")
+}
+
+expr1 <- get_expr_mat(sce_rabbit)
+expr2 <- get_expr_mat(sce_turtle)
+```
+
+```{r}
+combined_expr <- do.call(cbind, list(expr1, expr2))
+```
+
+```{r}
+get_meta <- function(sce, study_id) {
+  meta <- colData(sce)[, c("coarse_annotation")]
+  df <- data.frame(cell = colnames(sce),
+                   celltype = meta,
+                   study = study_id,
+                   stringsAsFactors = FALSE)
+  return(df)
+}
+
+meta1 <- get_meta(sce_rabbit, "female rabbit")
+meta2 <- get_meta(sce_turtle, "female turtle")
+```
+
+
+```{r}
+combined_meta <- bind_rows(meta1, meta2)
+rownames(combined_meta) <- combined_meta$cell
+```
+
+
+```{r}
+#Define the variable genes (I set a high number because it doesn't require too much time)
+get_hvgs <- function(seurat_obj, n = 10000) {
+  seurat_obj <- FindVariableFeatures(seurat_obj, nfeatures = n)
+  hvgs <- VariableFeatures(seurat_obj)
+  head(hvgs, n)
+}
+hvgs1 <- get_hvgs(seurat_rabbit)
+hvgs2 <- get_hvgs(seurat_turtle)
+common_genes <- rownames(seurat_rabbit)
+var_genes <- Reduce(intersect, list(hvgs1, hvgs2, common_genes))
+
+```
+
+
+```{r}
+#Run MetaNeighbor
+#var_genes = variableGenes(dat = sce_combined, exp_labels = sce_combined$species) This the way recomended by metaneighbor but it only returns 30 variables genes aprox.
+AUROC_scores <- MetaNeighborUS(var_genes = var_genes,
+                               dat = sce_combined,
+                               study_id = combined_meta$study,
+                               cell_type = combined_meta$celltype, 
+                               fast_version = TRUE)
+```
+
+```{r}
+print(head(AUROC_scores))
+```
+
+```{r}
+cols = rev(colorRampPalette(RColorBrewer::brewer.pal(11,"RdYlBu"))(100))
+breaks = seq(0, 1, length=101)
+gplots::heatmap.2(AUROC_scores,
+margins=c(15,15),
+keysize=1,
+key.xlab="AUROC",
+key.title="NULL",
+trace = "none",
+density.info = "none",
+col = cols,
+breaks = breaks,
+offsetRow=0.1,
+offsetCol=0.1,
+cexRow = 0.7,
+cexCol = 0.7)
+```
+
+```{r}
+split_meta <- function(x) {
+  parts <- strsplit(x, "\\|")
+  species <- sapply(parts, `[`, 1)
+  cell_type <- sapply(parts, `[`, 2)
+  data.frame(Species = species,
+             CellType = cell_type,
+             stringsAsFactors = FALSE)
+}
+
+annotation <- split_meta(rownames(AUROC_scores))
+rownames(annotation) <- rownames(AUROC_scores)
+
+my_palette <- rev(colorRampPalette(brewer.pal(11, "RdYlBu"))(100))
+my_breaks <- seq(0, 1, length.out = 101)
+
+species_cols <- c(
+  "female rabbit" = "#D95F02",
+  "female turtle" = "#984EA3"
+)
+
+celltype_cols <- c(
+  "Coelomic Epithelial" = "#C0A075",
+  "Interstitial" = "#FFDA89",
+  "Pregranulosa I" = "#D5C6E0",
+  "Pregranulosa II" = "#F9C6C9",
+  "Presupporting" = "#C6E5E2",
+  "Supporting-like" = "#92D7A7",
+  "Surface Epithelial" = "#B87333",
+  "Pax2+ mesenchyme" = "#8CBEE4"
+)
+
+
+ann_colors <- list(
+  Species = species_cols,
+  CellType = celltype_cols
+)
+
+pdf(file = "Metaneighbor_images/heatmap_female_rabbit_turtle_metaneighbor_AUROC.pdf", width = 8, height = 8, useDingbats = FALSE)
+pheatmap(AUROC_scores,
+  color = my_palette,
+  breaks = my_breaks,
+  annotation_row = annotation,
+  annotation_col = annotation,
+  annotation_colors = ann_colors,
+  show_rownames = FALSE,
+  show_colnames = FALSE,
+  treeheight_row = 40,
+  treeheight_col = 40,
+  fontsize = 10,
+  border_color = NA
+)
+dev.off()
+```
+
+
+```{r}
+sel <- AUROC_scores["female turtle|Pax2+ mesenchyme", ]
+
+sel_filt <- sel[sel > 0.5]
+
+sel_ord <- sort(sel_filt, decreasing = TRUE)
+
+df <- data.frame(
+  cell_type = names(sel_ord),
+  AUROC = as.numeric(sel_ord),
+  stringsAsFactors = FALSE
+)
+
+df$cell_type <- factor(df$cell_type, levels = df$cell_type)
+
+ggplot(df, aes(x = cell_type, y = AUROC)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "AUROC > 0.5: Pax2+ mesenchyme (female turtle)",
+    x = "",
+    y = "AUROC"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 55, hjust = 1),
+    plot.title = element_text(size = 14, face = "bold")
+  )
+ggsave(filename = "Metaneighbor_images/barplot_AUROC_05_Pax2_mesenchyme_female.pdf", device = cairo_pdf)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,160 @@
+---
+title: "Interspecies_orthologous_search"
+output: html_document
+date: "2025-06-01"
+---
+
+
+```{r}
+library(biomaRt)
+library(Seurat)
+library(SeuratDisk)
+library(dplyr)
+library(org.Mm.eg.db)
+library(org.Hs.eg.db)
+```
+
+
+#FIRST: CONVERSION OF NCBI FORMAT TO SYMBOL FORMAT (RABBIT GENES)
+```{r}
+gene_orthologs_NCBI <- read.table("/data/NAS/ivanbarbera/mouse/full_mouse_cluster_folder/mouse/gene_orthologs_v2", sep = "\t")
+```
+
+Use the human as bridge to ensure that more genes are captured
+```{r}
+#TaxIDs: 
+#mouse: 10090
+#rabbit: 9986
+#human: 9606
+gene_orthologs_NCBI_filtered <- gene_orthologs_NCBI %>% 
+  dplyr::filter(V4 == 9986) %>% 
+  dplyr::filter(V1 == 9606)
+names(gene_orthologs_NCBI_filtered)[names(gene_orthologs_NCBI_filtered) == "V2"] <- "NCBI_human"
+names(gene_orthologs_NCBI_filtered)[names(gene_orthologs_NCBI_filtered) == "V5"] <- "NCBI_rabbit"
+```
+
+
+```{r}
+gene_orthologs_NCBI_human <- gene_orthologs_NCBI[gene_orthologs_NCBI$V2 %in% gene_orthologs_NCBI_filtered$NCBI_human, ]
+
+gene_orthologs_NCBI_human_mouse <- gene_orthologs_NCBI_human %>% 
+  dplyr::filter(V4 == 10090)
+
+names(gene_orthologs_NCBI_human_mouse)[names(gene_orthologs_NCBI_human_mouse) == "V2"] <- "NCBI_human"
+names(gene_orthologs_NCBI_human_mouse)[names(gene_orthologs_NCBI_human_mouse) == "V5"] <- "NCBI_mouse"
+```
+
+
+```{r}
+gene_orthologs_NCBI_human <- gene_orthologs_NCBI[gene_orthologs_NCBI$V2 %in% gene_orthologs_NCBI_filtered$NCBI_human, ]
+
+gene_orthologs_NCBI_human_turtle <- gene_orthologs_NCBI_human %>% 
+  dplyr::filter(V4 == 8469) #The Chelonia mydas taxID was used because it has better representation
+
+names(gene_orthologs_NCBI_human_turtle)[names(gene_orthologs_NCBI_human_turtle) == "V2"] <- "NCBI_human"
+names(gene_orthologs_NCBI_human_turtle)[names(gene_orthologs_NCBI_human_turtle) == "V5"] <- "NCBI_turtle"
+```
+
+
+Do the merge using the human as bridge
+```{r}
+gene_orthologs_NCBI_rabbit_mouse <- merge(gene_orthologs_NCBI_filtered, gene_orthologs_NCBI_human_mouse, by = "NCBI_human", all = TRUE)
+gene_orthologs_NCBI_rabbit_mouse_turtle <- merge(gene_orthologs_NCBI_rabbit_mouse, gene_orthologs_NCBI_human_turtle, by = "NCBI_human", all = "TRUE")
+```
+
+Load the human, mouse and rabbit gene names
+```{r}
+gene_names_rabbit <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names.txt")
+gene_names_mouse <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names.txt")
+gene_names_human <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/human_gene_names.txt")
+gene_names_turtle <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names.txt")
+
+gene_names_rabbit <- toupper(gene_names_rabbit)
+gene_names_mouse <- toupper(gene_names_mouse)
+gene_names_human <-toupper(gene_names_human)
+gene_names_turtle <- toupper(gene_names_turtle)
+```
+
+
+Now we will convert the human NCBI to SYMBOL and then we could match the rabbit NCBI to the human SYMBOL (it was also tried with the mouse genes but it yielded fewer genes)
+```{r}
+orthologous_NCBI_human_genes <- gene_orthologs_NCBI_rabbit_mouse_turtle$NCBI_human
+available_genes <- select(org.Hs.eg.db, keys = as.character(orthologous_NCBI_human_genes), columns = "SYMBOL", keytype = "ENTREZID")
+
+names(available_genes)[names(available_genes) == "ENTREZID"] <- "NCBI_human"
+names(available_genes)[names(available_genes) == "SYMBOL"] <- "SYMBOL_human"
+
+gene_orthologs_NCBI_rabbit_mouse_turtle <- merge(gene_orthologs_NCBI_rabbit_mouse_turtle, available_genes, by = "NCBI_human", all = TRUE)
+```
+
+
+Remove the "LOC" of the rabbit genes for the match
+```{r}
+gene_names_rabbit <- sub("^LOC", "", gene_names_rabbit)
+
+indexes3 <- match(gene_names_rabbit, gene_orthologs_NCBI_rabbit_mouse_turtle$NCBI_rabbit)
+
+matched_genes_info <- gene_orthologs_NCBI_rabbit_mouse_turtle[indexes3, ]
+
+#Update with the human 
+new_gene_names_rabbit <- ifelse(!is.na(matched_genes_info$SYMBOL_human) & matched_genes_info$SYMBOL_human != "", matched_genes_info$SYMBOL_human, gene_names_rabbit)
+```
+
+Remove the "LOC" of the turtle genes for the match
+```{r}
+gene_names_turtle <- sub("^LOC", "", gene_names_turtle)
+
+indexes3 <- match(gene_names_turtle, gene_orthologs_NCBI_rabbit_mouse_turtle$NCBI_turtle)
+
+matched_genes_info <- gene_orthologs_NCBI_rabbit_mouse_turtle[indexes3, ]
+
+#Update with the human 
+new_gene_names_turtle <- ifelse(!is.na(matched_genes_info$SYMBOL_human) & matched_genes_info$SYMBOL_human != "", matched_genes_info$SYMBOL_human, gene_names_turtle)
+```
+
+Remove the "LOC" of the mouse genes for the match
+```{r}
+gene_names_mouse <- sub("^LOC", "", gene_names_mouse)
+
+indexes3 <- match(gene_names_mouse, gene_orthologs_NCBI_rabbit_mouse_turtle$NCBI_mouse)
+
+matched_genes_info <- gene_orthologs_NCBI_rabbit_mouse_turtle[indexes3, ]
+
+#Update with the human 
+new_gene_names_mouse <- ifelse(!is.na(matched_genes_info$SYMBOL_human) & matched_genes_info$SYMBOL_human != "", matched_genes_info$SYMBOL_human, gene_names_mouse)
+```
+
+```{r}
+new_gene_names_rabbit <- toupper(new_gene_names_rabbit)
+new_gene_names_turtle <- toupper(new_gene_names_turtle)
+new_gene_names_mouse <- toupper(new_gene_names_mouse)
+
+#This is the simplest option, which is just intersecting everything in upper
+intersect_genes <- intersect(new_gene_names_turtle,intersect(gene_names_human, intersect(new_gene_names_rabbit, new_gene_names_mouse)))
+```
+
+```{r}
+#Save the new gene names
+write.table(new_gene_names_rabbit, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(gene_names_mouse, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(gene_names_human, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/human_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(gene_names_turtle, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(intersect_genes, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,378 @@
+---
+title: "Prepare_objects_for_WGCNA_v2"
+output: html_document
+date: "2025-07-08"
+---
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/")
+```
+
+Helper functions
+```{r}
+h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
+  
+  #Convert h5ad to h5seurat
+  SeuratDisk::Convert(h5ad_path, dest = "h5seurat", overwrite = TRUE)
+  
+  #Load h5seurat
+  h5seurat_path <- sub("\\.h5ad$", ".h5seurat", h5ad_path, ignore.case = TRUE)
+  seurat_object <- SeuratDisk::LoadH5Seurat(h5seurat_path, meta.data = FALSE, misc = FALSE)
+  
+  #Load metadata
+  tsv_path <- sub("\\.h5ad$", ".tsv", h5ad_path, ignore.case = TRUE)
+  seurat_metadata <- data.table::fread(tsv_path, data.table = FALSE)
+  rownames(seurat_metadata) <- as.character(seurat_metadata[[1]])
+  seurat_metadata[[1]] <- NULL
+  
+  #Add metadata
+  seurat_object <- Seurat::AddMetaData(seurat_object, seurat_metadata)
+  seurat_object
+}
+```
+
+
+```{r}
+library(tidyverse)
+library(hdWGCNA)
+library(Seurat)
+library(SeuratDisk)
+library(data.table)
+library(tibble)
+library(WGCNA)
+library(patchwork)
+library(cowplot)
+library(circlize)
+```
+
+```{r}
+theme_set(theme_cowplot())
+set.seed(0)
+enableWGCNAThreads(nThreads = 5)
+```
+
+#Female rabbit
+
+Load the data
+```{r}
+seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+rabbit_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+rabbit_mapped_genes <- make.unique(rabbit_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object@assays$RNA$data <- seurat_object@assays$normalised$data
+
+seurat_object@assays$normalised <- NULL
+seurat_object@reductions$umap <- NULL
+seurat_object@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object@assays$RNA@counts) <- rabbit_mapped_genes
+rownames(seurat_object@assays$RNA@data) <- rabbit_mapped_genes
+rownames(seurat_object@assays$RNA@meta.features) <- rabbit_mapped_genes
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes <- intersect(rownames(seurat_object), intersect_genes)
+
+seurat_object_filtered <- subset(seurat_object, features = present_genes)
+
+#Save
+saveRDS(seurat_object_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+
+
+#Female mouse
+```{r}
+seurat_object_mouse <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+mouse_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+mouse_mapped_genes <- make.unique(mouse_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_mouse@assays$RNA$data <- seurat_object_mouse@assays$normalised$data
+
+seurat_object_mouse@assays$normalised <- NULL
+seurat_object_mouse@reductions$umap <- NULL
+seurat_object_mouse@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_mouse@assays$RNA@counts) <- mouse_mapped_genes
+rownames(seurat_object_mouse@assays$RNA@data) <- mouse_mapped_genes
+rownames(seurat_object_mouse@assays$RNA@meta.features) <- mouse_mapped_genes
+Features(seurat_object_mouse)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_mouse <- intersect(rownames(seurat_object_mouse), intersect_genes)
+
+seurat_object_mouse_filtered <- subset(seurat_object_mouse, features = present_genes_mouse)
+
+#Save
+saveRDS(seurat_object_mouse_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+
+
+
+
+#Female human
+```{r}
+seurat_object_human <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_female_PAGA_for_WGCNA.h5ad")
+```
+
+```{r}
+human_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/human_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+human_mapped_genes <- make.unique(human_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_human@assays$RNA$data <- seurat_object_human@assays$normalised$data
+
+seurat_object_human@assays$normalised <- NULL
+seurat_object_human@reductions$umap <- NULL
+seurat_object_human@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_human@assays$RNA@counts) <- human_mapped_genes
+rownames(seurat_object_human@assays$RNA@data) <- human_mapped_genes
+rownames(seurat_object_human@assays$RNA@meta.features) <- human_mapped_genes
+Features(seurat_object_human)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_human <- intersect(rownames(seurat_object_human), intersect_genes)
+
+seurat_object_human_filtered <- subset(seurat_object_human, features = present_genes_human)
+
+#Save
+saveRDS(seurat_object_human_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_female_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+
+#Female turtle
+```{r}
+seurat_object_turtle <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_female_for_WGCNA.h5ad")
+```
+
+```{r}
+turtle_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+turtle_mapped_genes <- make.unique(turtle_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_turtle@assays$RNA$data <- seurat_object_turtle@assays$normalised$data
+
+seurat_object_turtle@assays$normalised <- NULL
+seurat_object_turtle@reductions$umap <- NULL
+seurat_object_turtle@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_turtle@assays$RNA@counts) <- turtle_mapped_genes
+rownames(seurat_object_turtle@assays$RNA@data) <- turtle_mapped_genes
+rownames(seurat_object_turtle@assays$RNA@meta.features) <- turtle_mapped_genes
+Features(seurat_object_turtle)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_turtle <- intersect(rownames(seurat_object_turtle), intersect_genes)
+
+seurat_object_turtle_filtered <- subset(seurat_object_turtle, features = present_genes_turtle)
+
+#Save
+saveRDS(seurat_object_turtle_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_female_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+
+
+
+
+#Male rabbit
+```{r}
+seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+rabbit_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+rabbit_mapped_genes <- make.unique(rabbit_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object@assays$RNA$data <- seurat_object@assays$normalised$data
+
+seurat_object@assays$normalised <- NULL
+seurat_object@reductions$umap <- NULL
+seurat_object@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object@assays$RNA@counts) <- rabbit_mapped_genes
+rownames(seurat_object@assays$RNA@data) <- rabbit_mapped_genes
+rownames(seurat_object@assays$RNA@meta.features) <- rabbit_mapped_genes
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes <- intersect(rownames(seurat_object), intersect_genes)
+
+seurat_object_filtered <- subset(seurat_object, features = present_genes)
+
+#Save
+saveRDS(seurat_object_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+#male mouse
+```{r}
+seurat_object_mouse <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+mouse_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+mouse_mapped_genes <- make.unique(mouse_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_mouse@assays$RNA$data <- seurat_object_mouse@assays$normalised$data
+
+seurat_object_mouse@assays$normalised <- NULL
+seurat_object_mouse@reductions$umap <- NULL
+seurat_object_mouse@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_mouse@assays$RNA@counts) <- mouse_mapped_genes
+rownames(seurat_object_mouse@assays$RNA@data) <- mouse_mapped_genes
+rownames(seurat_object_mouse@assays$RNA@meta.features) <- mouse_mapped_genes
+Features(seurat_object_mouse)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_mouse <- intersect(rownames(seurat_object_mouse), intersect_genes)
+
+seurat_object_mouse_filtered <- subset(seurat_object_mouse, features = present_genes_mouse)
+
+#Save
+saveRDS(seurat_object_mouse_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+
+#male human
+```{r}
+seurat_object_human <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA.h5ad")
+```
+
+```{r}
+human_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/human_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+human_mapped_genes <- make.unique(human_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_human@assays$RNA$data <- seurat_object_human@assays$normalised$data
+
+seurat_object_human@assays$normalised <- NULL
+seurat_object_human@reductions$umap <- NULL
+seurat_object_human@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_human@assays$RNA@counts) <- human_mapped_genes
+rownames(seurat_object_human@assays$RNA@data) <- human_mapped_genes
+rownames(seurat_object_human@assays$RNA@meta.features) <- human_mapped_genes
+Features(seurat_object_human)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_human <- intersect(rownames(seurat_object_human), intersect_genes)
+
+seurat_object_human_filtered <- subset(seurat_object_human, features = present_genes_human)
+
+#Save
+saveRDS(seurat_object_human_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_human_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+#male turtle
+```{r}
+seurat_object_turtle <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_for_WGCNA.h5ad")
+```
+
+```{r}
+turtle_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+turtle_mapped_genes <- make.unique(turtle_mapped_genes, sep = "_")
+```
+
+```{r}
+seurat_object_turtle@assays$RNA$data <- seurat_object_turtle@assays$normalised$data
+
+seurat_object_turtle@assays$normalised <- NULL
+seurat_object_turtle@reductions$umap <- NULL
+seurat_object_turtle@reductions$umap_scvi <- NULL
+```
+
+
+```{r}
+rownames(seurat_object_turtle@assays$RNA@counts) <- turtle_mapped_genes
+rownames(seurat_object_turtle@assays$RNA@data) <- turtle_mapped_genes
+rownames(seurat_object_turtle@assays$RNA@meta.features) <- turtle_mapped_genes
+Features(seurat_object_turtle)
+```
+
+
+```{r}
+intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+
+present_genes_turtle <- intersect(rownames(seurat_object_turtle), intersect_genes)
+
+seurat_object_turtle_filtered <- subset(seurat_object_turtle, features = present_genes_turtle)
+
+#Save
+saveRDS(seurat_object_turtle_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+```
+
+
+

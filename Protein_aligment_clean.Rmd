@@ -1,0 +1,96 @@
+---
+title: "PGER5_and_AKR1C3_aligment"
+output: html_document
+date: "2025-11-19"
+---
+
+```{r}
+library(Biostrings)
+library(msa)
+library(ggmsa)
+library(ggplot2)
+library(seqinr)
+library(patchwork)
+library(ggfx)
+```
+
+```{r}
+PGER5 <- "MDPKYQRVALSDGHFIPVLGFGTYAPEEVPKSKALESTKIAIDAGFRHIDSAYLYNNEEEVGLAIRSKIAEGTVKREDIFYTSKLWCTFHRPELVRPGLEESLKKLQLDYVDLYIIHFPTALKPGEEIIPTDEGKTIFDTVDICATWEAMEKCKDAGLAKSIGVSNFNRRQLEMILNKPGLKYKPVCNQVECHPYLNQSKLLEFCKSKGIVLVAYSALGSHREPKWVDQSSPVLLEDPVIGALAKKHKRSPALIALRYQLQRGVVVLAKSFTEKRIKNIQIFEFTLPPDDMKVLDGLNRNVRYITADFATGHPNYPFSDEY"
+AKR1C3 <- "MDSKHQCVKLNDGHFMPVLGFGTYAPPEVPRSKALEVTKLAIEAGFRHIDSAHLYNNEEQVGLAIRSKIADGSVKREDIFYTSKLWSTFHRPELVRPALENSLKKAQLDYVDLYLIHSPMSLKPGEELSPTDNGKVIFDIVDLCTTWEAMEKCKDAGLAKSIGVSNFNRRQLEMILNKPGLKYKPVCNQVECHPYFNRSKLLDFCKSKDIVLVAYSALGSQRDKRWVDPNSPVLLEDPVLCALAKKHKRTPALIALRYQLQRGVVVLAKSYNEQRIRQNVQVFEFQLTAEDMKAIDGLDRNLHYFNSDSFASHPNYPYSDEY"
+```
+
+```{r}
+clean_seq <- function(s) {
+  s <- gsub("[[:space:]]", "", s)
+  s <- iconv(s, from = "", to = "ASCII", sub = "")
+  s <- toupper(s)
+  return(s)
+}
+seqs <- AAStringSet(c(PGER5, AKR1C3))
+names(seqs) <- c("PGER5", "AKR1C3")
+```
+
+
+```{r}
+aln <- msa(seqs, type = "protein", method = "ClustalOmega")
+```
+
+```{r}
+aligned_for_seqinr <- msaConvert(aln, type = "seqinr::alignment")
+```
+
+```{r}
+aligned_fasta_file <- "aligned.fasta"
+write.fasta(sequences = as.list(aligned_for_seqinr$seq),
+            names = aligned_for_seqinr$nam,
+            file.out = aligned_fasta_file,
+            nbchar = 60)
+```
+
+The plot of the aligment of sequences will be done in differents parts to ensure it can be more easily visualize
+```{r}
+plot_width  <- 10
+plot_height <- 3
+
+aln <- readBStringSet(aligned_fasta_file)
+L <- width(aln)[1]
+part <- ceiling(L / 5)
+
+for (i in 1:5) {
+  start_i <- (i - 1) * part + 1
+  end_i   <- min(i * part, L)
+
+  svg_file <- sprintf("alineamiento_part%d.svg", i)
+  pdf_file <- sprintf("alineamiento_part%d.pdf", i)
+
+  p <- ggmsa(aligned_fasta_file,
+             start = start_i,
+             end = end_i,
+             color = "Clustal",
+             font = "DroidSansMono",
+             seq_name = TRUE,
+             char_width = 0.6)
+
+  alignment_layers <- which(sapply(p$layers, function(x) "GeomRect" %in% class(x$geom)))
+
+  for (j in alignment_layers) {
+    p$layers[[j]] <- with_raster(p$layers[[j]], dpi = 300)
+  }
+
+  ggsave(svg_file, plot = p, width = plot_width, height = plot_height, units = "in", device = "svg")
+  ggsave(pdf_file, plot = p, width = plot_width, height = plot_height, units = "in", device = "pdf")
+}
+
+```
+
+
+
+
+
+
+
+
+
+
+
+

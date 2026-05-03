@@ -1,0 +1,146 @@
+---
+title: "dtw_slc_trajectory_slingshot_mouse"
+output: html_document
+date: "2025-08-05"
+---
+
+#In this case, if needed, the expression values could be extracted from the normalised data instead of the scale one because extracting from the scaled was generating artefacts or misleading information due to a very few number of cells with a bit of expressin of TBX1 that after being scaled ranges up to 10 and it appears to be highly expressed.
+
+```{r}
+library(dplyr)
+library(tidyverse)
+library(dtwclust)
+library(Seurat)
+library(ggplot2)
+library(reshape2)
+library(viridis)
+library(patchwork)
+library(svglite)
+library(grid)
+```
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/")
+```
+
+Load helper functions
+```{r}
+source("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtwclust_ivan_helpers.R")
+```
+
+```{r}
+markers <- rev(fct_inorder(c(
+  "Cyp17a1", "Cyp11a1", "Star", "Tbx1", "Nr4a3", "Pax8", "Nr4a1", "Peg3", "Msrb3", 
+  "Mkx", "Atf3", "Nr5a1", "Tcf15", "Maff", "Rxrg", "Fos", "Egr2", "Egr1", 
+  "Id4", "Ddit3", "Jun", "Hes1", "Nr4a2", "Sox9", "Sox17", "Krt8")))
+```
+
+# Pseudotime analysis
+
+## Female SLC trajectory 1
+
+```{r}
+female_slc_trajectory_1 <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+```
+
+```{r}
+female_slc_trajectory_1_metadata <- female_slc_trajectory_1@meta.data
+```
+
+```{r}
+#Extract the pseudotime for each lineage
+female_slc_trajectory_1_pseudotime_1 <- as.data.frame(female_slc_trajectory_1_metadata[,70, drop = FALSE])
+female_slc_trajectory_1_pseudotime_2 <- as.data.frame(female_slc_trajectory_1_metadata[,71, drop = FALSE])
+
+#Remove cells that do not correspond to the lineage
+female_slc_trajectory_1_pseudotime_1 <- female_slc_trajectory_1_pseudotime_1 %>% filter(!is.na(Lineage1))
+female_slc_trajectory_1_pseudotime_2 <- female_slc_trajectory_1_pseudotime_2 %>% filter(!is.na(Lineage2))
+
+#Cut the pseudotimes in blocks
+female_slc_trajectory_1_pseudotime_1$merged_pseudotime <- cut(female_slc_trajectory_1_pseudotime_1$Lineage1, breaks = 20)
+female_slc_trajectory_1_pseudotime_2$merged_pseudotime <- cut(female_slc_trajectory_1_pseudotime_2$Lineage2, breaks = 20)
+
+female_slc_trajectory_1_pseudotime_1$mean_points <- sapply(female_slc_trajectory_1_pseudotime_1$merged_pseudotime, mean_point)
+female_slc_trajectory_1_pseudotime_2$mean_points <- sapply(female_slc_trajectory_1_pseudotime_2$merged_pseudotime, mean_point)
+
+#Now we will transform the mean points for values between 1 and 20 for easy of use
+female_slc_trajectory_1_pseudotime_1 <- female_slc_trajectory_1_pseudotime_1 %>%
+  mutate(rank_points = case_when(
+    mean_points == min(mean_points) ~ 1,
+    TRUE ~ match(mean_points, sort(unique(mean_points)))
+  ))
+female_slc_trajectory_1_pseudotime_2 <- female_slc_trajectory_1_pseudotime_2 %>%
+  mutate(rank_points = case_when(
+    mean_points == min(mean_points) ~ 1,
+    TRUE ~ match(mean_points, sort(unique(mean_points)))
+  ))
+```
+
+```{r}
+#Filter the initial seurat object with the final cells
+female_slc_trajectory_1_lineage_1 <- subset(female_slc_trajectory_1, cells = rownames(female_slc_trajectory_1_pseudotime_1))
+female_slc_trajectory_1_lineage_2 <- subset(female_slc_trajectory_1, cells = rownames(female_slc_trajectory_1_pseudotime_2))
+```
+
+```{r}
+#Add the information to the metadata of the seurat objects
+female_slc_trajectory_1_lineage_1 <- AddMetaData(female_slc_trajectory_1_lineage_1, female_slc_trajectory_1_pseudotime_1)
+DimPlot(female_slc_trajectory_1_lineage_1, reduction = "diffmap",   dims = c(1,5), group.by = "mean_points")
+
+female_slc_trajectory_1_lineage_2 <- AddMetaData(female_slc_trajectory_1_lineage_2, female_slc_trajectory_1_pseudotime_2)
+DimPlot(female_slc_trajectory_1_lineage_2, reduction = "diffmap",   dims = c(1,5), group.by = "mean_points")
+```
+
+
+```{r}
+#Extract scale data for each block
+female_gene_expression_lineage_1 <- process_groups(female_slc_trajectory_1_lineage_1, 20)
+female_gene_expression_lineage_1 <- column_to_rownames(female_gene_expression_lineage_1, var = "genes")
+female_gene_expression_lineage_2 <- process_groups(female_slc_trajectory_1_lineage_2, 20)
+female_gene_expression_lineage_2 <- column_to_rownames(female_gene_expression_lineage_2, var = "genes")
+```
+
+```{r}
+female_gene_expression_lineage_1_filtered <- female_gene_expression_lineage_1[rownames(female_gene_expression_lineage_1) %in% markers,]
+female_gene_expression_lineage_2_filtered <- female_gene_expression_lineage_2[rownames(female_gene_expression_lineage_2) %in% markers,]
+```
+
+```{r}
+#Run tsclust
+female_gene_expression_lineage_1_filtered_hc <- tsclust(female_gene_expression_lineage_1_filtered, type = "partitional", k = 5, seed = 0)
+female_gene_expression_lineage_2_filtered_hc <- tsclust(female_gene_expression_lineage_2_filtered, type = "partitional", k = 5, seed = 0)
+plot(female_gene_expression_lineage_1_filtered_hc)
+plot(female_gene_expression_lineage_2_filtered_hc)
+```
+
+```{r}
+female_gene_expression_lineage_1_filtered$genes <- rownames(female_gene_expression_lineage_1_filtered)
+female_gene_expression_lineage_1_filtered <- melt(female_gene_expression_lineage_1_filtered, id.vars = "genes")
+female_gene_expression_lineage_1_filtered$cluster <- female_gene_expression_lineage_1_filtered_hc@cluster
+female_gene_expression_lineage_1_filtered <- female_gene_expression_lineage_1_filtered %>% arrange(cluster)
+female_gene_expression_lineage_1_filtered$genes <- factor(female_gene_expression_lineage_1_filtered$genes, levels = unique(female_gene_expression_lineage_1_filtered$genes))
+
+female_gene_expression_lineage_2_filtered$genes <- rownames(female_gene_expression_lineage_2_filtered)
+female_gene_expression_lineage_2_filtered <- melt(female_gene_expression_lineage_2_filtered, id.vars = "genes")
+female_gene_expression_lineage_2_filtered$cluster <- female_gene_expression_lineage_2_filtered_hc@cluster
+female_gene_expression_lineage_2_filtered <- female_gene_expression_lineage_2_filtered %>% arrange(cluster)
+female_gene_expression_lineage_2_filtered$genes <- factor(female_gene_expression_lineage_2_filtered$genes, levels = unique(female_gene_expression_lineage_2_filtered$genes))
+```
+
+Both lineages together
+```{r}
+#plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_coelomic_epithelium")
+
+plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium")
+```
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,3121 @@
+---
+title: "Gene_ontology_analysis_v3_clean"
+output: html_document
+date: "2025-09-24"
+---
+
+**Packages installation**
+```{r}
+# if (!requireNamespace("BiocManager", quietly = TRUE))
+#   install.packages("BiocManager")
+# 
+# options(repos = BiocManager::repositories())
+# 
+# packages <- c("GenomicRanges", "plyranges", "rtracklayer", "clusterProfiler",
+#               "ComplexHeatmap", "EnrichedHeatmap", "viridis", "pals", "circlize",
+#               "memes", "universalmotif", "DESeq2", "multcompView", "rcompanion",
+#               "SparseArray", "SummarizedExperiment")
+# 
+# renv::install(packages)
+#
+# renv::install("/home/ivanbarbera/programs/sorolla/")
+# renv::install("Bioc::GOSemSim")
+```
+
+Helper functions
+```{r}
+h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
+  
+  #Convert h5ad to h5seurat
+  SeuratDisk::Convert(h5ad_path, dest = "h5seurat", overwrite = TRUE)
+  
+  #Load h5seurat
+  h5seurat_path <- sub("\\.h5ad$", ".h5seurat", h5ad_path, ignore.case = TRUE)
+  seurat_object <- SeuratDisk::LoadH5Seurat(h5seurat_path, meta.data = FALSE, misc = FALSE)
+  
+  #Load metadata
+  tsv_path <- sub("\\.h5ad$", ".tsv", h5ad_path, ignore.case = TRUE)
+  seurat_metadata <- data.table::fread(tsv_path, data.table = FALSE)
+  rownames(seurat_metadata) <- as.character(seurat_metadata[[1]])
+  seurat_metadata[[1]] <- NULL
+  
+  #Add metadata
+  seurat_object <- Seurat::AddMetaData(seurat_object, seurat_metadata)
+  seurat_object
+}
+```
+
+```{r}
+library(tidyverse)
+library(data.table)
+library(AnnotationDbi)
+library(AnnotationHub)
+library(sorolla)
+library(ggplot2)
+library(ggrepel)
+library(gt)
+library(patchwork)
+library(Seurat)
+library(SeuratDisk)
+library(AUCell)
+library(GSEABase)
+library(enrichplot)
+library(org.Mm.eg.db)
+library(DOSE)
+library(clusterProfiler)
+library(tidytext)
+library(GOSemSim)
+library(ComplexHeatmap)
+library(ggrastr)
+```
+
+Load palette of colours
+```{r}
+colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- unlist(colours, use.names = TRUE)
+```
+
+
+```{r}
+setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/")
+```
+
+Load mouse annotation
+```{r}
+ah <- AnnotationHub(cache = "../data/AnnotationHub")
+query(ah,'org.Mm.eg.db.sqlite')
+```
+
+
+```{r}
+mm.orgdb <- ah[["AH117068"]]
+```
+
+
+######################################
+*Run GO for late Supporting-like cells vs Pregranulosa II differentially expressed genes*
+Load the markers that were computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_pregranulosa_II.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+```{r}
+terms_to_filter <- c(unique(deg.go.df$Description)[grep("female|steroid|metanephros|hormone|development", unique(deg.go.df$Description))])
+
+deg.go.df_filtered <- deg.go.df %>% filter(Description %in% terms_to_filter) %>% mutate(geneID = toupper(geneID))
+
+geneSets <- deg.go.df_filtered %>%
+  group_by(Description) %>%
+  summarize(genes = list(unique(geneID)), .groups = "drop") %>%
+  deframe()
+```
+
+#Compute the AUCell for some particular GO terms
+
+Load the data
+```{r}
+seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+#Extract raw counts
+DefaultAssay(seurat_object) <- "RNA"
+raw_counts <- as.matrix(GetAssayData(seurat_object, slot = "counts"))
+
+#Compute the AUCell for each set over each cell
+AUCell_results <- AUCell_run(raw_counts, geneSets, BPPARAM=BiocParallel::MulticoreParam(20))
+```
+
+```{r}
+seurat_object <- AddMetaData(seurat_object, metadata = t(AUCell_results@assays@data$AUC))
+```
+
+```{r}
+plot <- VlnPlot(seurat_object, features = terms_to_filter, group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  )
+
+plot <- VlnPlot(seurat_object, features = c("C21-steroid hormone metabolic process"), group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/C21-steroid_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/C21-steroid_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/C21-steroid_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = c("C21-steroid hormone metabolic process"), group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::ylab("AUCell Score") +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  )
+ggsave("AUCell_plots/C21-steroid_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell_with_legend.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/C21-steroid_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell_with_legend.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/C21-steroid_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell_with_legend.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = c("mesenchymal to epithelial transition involved in metanephros morphogenesis"), group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/mesenchymal_to_epithelial_transition_involved_in_metanephros_morphogenesis_late_slc_vs_pregranulosa_II_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/mesenchymal_to_epithelial_transition_involved_in_metanephros_morphogenesis_late_slc_vs_pregranulosa_II_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/mesenchymal_to_epithelial_transition_involved_in_metanephros_morphogenesis_late_slc_vs_pregranulosa_II_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = c("positive regulation of hormone metabolic process"), group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/positive_regulation_of_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/positive_regulation_of_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/positive_regulation_of_hormone_metabolic_process_late_slc_vs_pregranulosa_II_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = c("renal tubule development"), group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/renal_tubule_development_late_slc_vs_pregranulosa_II_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/renal_tubule_development_late_slc_vs_pregranulosa_II_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/renal_tubule_development_late_slc_vs_pregranulosa_II_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = c("female gamete generation"), group.by = "annotation_somatic_gonad_female_1.5", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/female_gamete_generation_late_slc_vs_pregranulosa_II_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/female_gamete_generation_late_slc_vs_pregranulosa_II_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/female_gamete_generation_late_slc_vs_pregranulosa_II_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+```
+
+#Continue with the rest of the GO term analysis
+
+```{r}
+orders <- c("Count")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_late_slc_vs_pregranulosa_II-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 7 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Late Supporting-like cells` - `Pregranulosa II`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_late_slc_vs_pregranulosa_II_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_1/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  filename_bar <- paste0("plots_1/Barplot_GO_", gsub(" ", "_", gr), ".svg")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  filename_bar <- paste0("plots_1/Barplot_GO_", gsub(" ", "_", gr), ".pdf")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white", device = cairo_pdf)
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_1/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  filename_dot <- paste0("plots_1/Dotplot_GO_", gsub(" ", "_", gr), ".svg")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  filename_dot <- paste0("plots_1/Dotplot_GO_", gsub(" ", "_", gr), ".pdf")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white", device = cairo_pdf)
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+
+
+######################################
+*Run GO for late Supporting-like cells vs Late Pregranulosa I differentially expressed genes*
+Load the markers that were computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_late_pregranulosa_I.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+```{r}
+terms_to_filter <- c("negative regulation of steroid biosynthetic process", "response to steroid hormone", "steroid biosynthetic process", "steroid metabolic process", "steroid hormone secretion", "positive regulation of steroid hormone secretion",  "regulation of steroid hormone secretion",  "positive regulation of steroid biosynthetic process",  "cellular response to steroid hormone stimulus")
+
+deg.go.df_filtered <- deg.go.df %>% filter(Description %in% terms_to_filter) %>% mutate(geneID = toupper(geneID))
+
+geneSets <- deg.go.df_filtered %>%
+  group_by(Description) %>%
+  summarize(genes = list(unique(geneID)), .groups = "drop") %>%
+  deframe()
+```
+
+#Compute the AUCell for some particular GO terms
+
+Load the data
+```{r}
+seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+#Extract raw counts
+DefaultAssay(seurat_object) <- "RNA"
+raw_counts <- as.matrix(GetAssayData(seurat_object, slot = "counts"))
+
+#Compute the AUCell for each set over each cell
+AUCell_results <- AUCell_run(raw_counts, geneSets, BPPARAM=BiocParallel::MulticoreParam(20))
+```
+
+```{r}
+seurat_object <- AddMetaData(seurat_object, metadata = t(AUCell_results@assays@data$AUC))
+```
+
+```{r}
+orders <- c("Count")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_late_slc_vs_late_pregranulosa_I-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 7 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1" )
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Late Supporting-like cells` - `Late Pregranulosa I`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_late_slc_vs_late_pregranulosa_I_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_2/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_2/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+######################################
+*Run GO for Early Supporting-like cells vs Early Pregranulosa I differentially expressed genes*
+Load the markers that were computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab/DEG_early_SLC_vs_early_pregranulosa_I.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 25,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_early_slc_vs_early_pregranulosa_I-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1" )
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Supporting-like cells` - `Early Pregranulosa I`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_early_slc_vs_early_pregranulosa_I_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_3/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_3/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+######################################
+*Run GO for late Supporting-like cells vs Sertoli differentially expressed genes*
+Load the markers that were computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_sertoli.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+```{r}
+terms_to_filter <- c(unique(deg.go.df$Description)[grep("steroid|male|metanephros|positive", unique(deg.go.df$Description))])
+
+deg.go.df_filtered <- deg.go.df %>% filter(Description %in% terms_to_filter) %>% mutate(geneID = toupper(geneID))
+
+geneSets <- deg.go.df_filtered %>%
+  group_by(Description) %>%
+  summarize(genes = list(unique(geneID)), .groups = "drop") %>%
+  deframe()
+```
+
+#Compute the AUCell for some particular GO terms
+
+Load the data
+```{r}
+seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA.h5ad")
+```
+
+```{r}
+#Extract raw counts
+DefaultAssay(seurat_object) <- "RNA"
+raw_counts <- as.matrix(GetAssayData(seurat_object, slot = "counts"))
+
+#Compute the AUCell for each set over each cell
+AUCell_results <- AUCell_run(raw_counts, geneSets, BPPARAM=BiocParallel::MulticoreParam(20))
+```
+
+```{r}
+seurat_object <- AddMetaData(seurat_object, metadata = t(AUCell_results@assays@data$AUC))
+```
+
+```{r}
+plot <- VlnPlot(seurat_object, features = "regulation of steroid metabolic process", group.by = "annotation_somatic_gonad_male_1.3_with_subs", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/regulation_of_steroid_metabolic_process_late_slc_vs_sertoli_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/regulation_of_steroid_metabolic_process_late_slc_vs_sertoli_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/regulation_of_steroid_metabolic_process_late_slc_vs_sertoli_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = "regulation of steroid metabolic process", group.by = "annotation_somatic_gonad_male_1.3_with_subs", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  )
+ggsave("AUCell_plots/regulation_of_steroid_metabolic_process_late_slc_vs_sertoli_violin_aucell_with_legend.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/regulation_of_steroid_metabolic_process_late_slc_vs_sertoli_violin_aucell_with_legend.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/regulation_of_steroid_metabolic_process_late_slc_vs_sertoli_violin_aucell_with_legend.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = "male sex determination", group.by = "annotation_somatic_gonad_male_1.3_with_subs", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/male_sex_determination_late_slc_vs_sertoli_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/male_sex_determination_late_slc_vs_sertoli_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/male_sex_determination_late_slc_vs_sertoli_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = "metanephros morphogenesis", group.by = "annotation_somatic_gonad_male_1.3_with_subs", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/metanephros_morphogenesis_late_slc_vs_sertoli_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/metanephros_morphogenesis_late_slc_vs_sertoli_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/metanephros_morphogenesis_late_slc_vs_sertoli_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+
+plot <- VlnPlot(seurat_object, features = "positive regulation of branching involved in ureteric bud morphogenesis", group.by = "annotation_somatic_gonad_male_1.3_with_subs", pt.size = 0, cols = colours) +
+  ggplot2::theme(
+    axis.title.x = ggplot2::element_blank(),
+    axis.title.y = ggplot2::element_blank(),
+    plot.margin = ggplot2::unit(c(0.1, 0.1, 0.1, 0.8), "inches")
+  ) + NoLegend()
+ggsave("AUCell_plots/positive_regultation_of_branching_involved_in_ureteric_bud_morphogenesis_late_slc_vs_sertoli_violin_aucell.png", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/positive_regultation_of_branching_involved_in_ureteric_bud_morphogenesis_late_slc_vs_sertoli_violin_aucell.svg", plot, height = 6, width = 8, limitsize= FALSE)
+ggsave("AUCell_plots/positive_regultation_of_branching_involved_in_ureteric_bud_morphogenesis_late_slc_vs_sertoli_violin_aucell.pdf", plot, height = 6, width = 8, limitsize= FALSE, device = cairo_pdf)
+```
+
+#Continue with the rest of the GO term analysis
+
+
+```{r}
+orders <- c("Count")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_late_slc_vs_sertoli-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 7 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+
+```
+
+
+
+```{r}
+ggsave(paste0("plots/DEG_late_slc_vs_sertoli-GO-Heatmap", ext))
+```
+
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =gonad_deg.go.df,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_late_slc_vs_sertoli-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Late Supporting-like cells` - `Sertoli`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_late_slc_vs_sertoli_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_4/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_4/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+######################################
+*Run GO for early Supporting-like cells vs Presupporting cells.2 differentially expressed genes*
+Load the markers that we computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_early_SLC_vs_presupporting_cells2.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+deg$group1 <- gsub("\\.2$", "", deg$group1)
+deg$group2 <- gsub("\\.2$", "", deg$group2)
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 25,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_early_slc_vs_presupp_cells2-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Early Supporting-like cells` - `Presupporting cells`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_early_slc_vs_presupporting_cells2_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_5/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_5/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+######################################
+*Run GO for late Supporting-like cells vs Fetal Leydig cells differentially expressed genes*
+Load the markers that we computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_FLC.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 25,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_late_slc_vs_flc-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =gonad_deg.go.df,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_late_slc_vs_flc-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Late Supporting-like cells` - `Fetal Leydig cells`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_late_slc_vs_flc_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_6/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_6/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+
+######################################
+*Run GO for female early Supporting-like cells vs male early Supporting-like cells differentially expressed genes*
+Load the markers that we computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_early_SLC_vs_male_early_SLC.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+deg$group1 <- gsub("\\.2$", "", deg$group1)
+deg$group2 <- gsub("\\.2$", "", deg$group2)
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 25,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_female_early_slc_vs_male_early_slc-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Early Supporting-like cells female` - `Early Supporting-like cells male`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+**GOSemSimn**
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_female_early_slc_vs_male_early_slc_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_7/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_7/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+
+######################################
+*Run GO for female late Supporting-like cells vs male late Supporting-like cells differentially expressed genes*
+Load the markers that we computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_late_SLC_vs_male_late_SLC.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+deg$group1 <- gsub("\\.2$", "", deg$group1)
+deg$group2 <- gsub("\\.2$", "", deg$group2)
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 25,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_female_late_slc_vs_male_late_slc-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Late Supporting-like cells female` - `Late Supporting-like cells male`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_female_late_slc_vs_male_late_slc_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_8/Barplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_8/Dotplot_GO_", gsub(" ", "_", gr), ".png")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white")
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+
+######################################
+*Run GO for female Supporting-like cells (19dpc) vs male Supporting-like cells (19dpc) differentially expressed genes*
+Load the markers that we computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_19_SLC_vs_male_19_SLC.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+deg$group1 <- gsub("\\.2$", "", deg$group1)
+deg$group2 <- gsub("\\.2$", "", deg$group2)
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =deg.go.df,
+  top = 25,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 25 Terms (sorted by Count)",
+          "Top 25 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/DEG_female_late_slc_vs_male_late_slc-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect,
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+#gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+gonad_deg.go.df <- deg.go.df
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Supporting-like cells female19` - `Supporting-like cells male19`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_female_slc_vs_male_slc_stage_19_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_9/Barplot_GO_", gsub(" ", "_", gr), ".pdf")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white", device = cairo_pdf)
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_9/Dotplot_GO_", gsub(" ", "_", gr), ".pdf")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white", device = cairo_pdf)
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+
+######################################
+*Run GO for female Supporting-like cells (17dpc) vs male Supporting-like cells (17dpc) differentially expressed genes*
+Load the markers that we computed with bacarisas in python
+
+```{r}
+deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_17_SLC_vs_male_17_SLC.tsv"
+deg <- (
+  data.table::fread(deg.file, sep = "\t") %>%
+    dplyr::mutate(
+      group1 = factor(group1, levels = sort(unique(group1)))
+    )
+)
+#Modify gene name so that only the first letter is capital
+deg$gene <- sapply(deg$gene, function(x) {
+  paste0(toupper(substr(x, 1, 1)), tolower(substr(x, 2, nchar(x))))
+})
+deg$group1 <- gsub("\\.2$", "", deg$group1)
+deg$group2 <- gsub("\\.2$", "", deg$group2)
+```
+
+
+GO analysis
+```{r}
+deg.go <- sorolla::enhancedMarkersGO(
+  deg.df = deg,
+  orgdb = mm.orgdb,
+  gene.var = "gene",
+  cluster.var = "group1"
+)
+
+deg.go.df <- deg.go[["go.df"]]
+deg.go <- deg.go[["go"]]
+```
+
+
+Now we will filter the complete GO dataframe (not the collapse) so that we only keep GO terms associated with gonad markers that are significant
+```{r}
+gonad_markers <- c("Gata4", "Pax2", "Nr2f1", "Maf", "Tcf21", "Cxcl12", "Nr2f2", "Acta2", "Pdgfra", "Arx", "Hsd3b2", "Cyp17a1", "Cyp11a1", "Star", "Nr5a1", "Aldh1a2", "Myrf", "Lhx9", "Upk3b", "Cyp19a1", "Foxl2", "Fst", "Rspo1", "Runx1", "Id4", "Irx5", "Sox9", "Aard", "Amhr2", "Pax8", "Aldh1a3", "Tbx1", "Krt8", "Gfra1", "Alas2", "Cx3cr1", "C1qc", "Ddx4", "Dmc1", "Stra8", "Pou5f1", "Figla", "Pcna", "Nanos3", "Igf1", "Pecam1", "Cdh5", "Myt1", "Chga", "Wt1", "Wnt4", "Dmrt1","Tbx1")
+
+#gonad_deg.go.df <- deg.go.df %>% filter(geneID %in% gonad_markers)
+gonad_deg.go.df <- deg.go.df
+```
+
+Now I will filter the gonad GO dataframe based on the oddsRatio to keep term that show a different oddsRatio between SLC and supp
+```{r}
+#Reestructure the dataframe
+gonad_deg.go.df_wide <- gonad_deg.go.df %>%
+  pivot_wider(
+    id_cols = c(ID, Description),
+    names_from = group1,
+    values_from = oddsRatio,
+    values_fn = list(oddsRatio = dplyr::first),
+    values_fill = list(oddsRatio = 0)
+  )
+
+gonad_deg.go.df_wide <- gonad_deg.go.df_wide %>%
+  mutate(diff = abs(`Supporting-like cells female17` - `Supporting-like cells male17`))
+
+#Set the threshold of difference between oddsRatio
+threshold <- 2
+
+#Filtering of the dataframe based on the threshold
+gonad_deg.go.df_wide_filtered <- gonad_deg.go.df_wide %>%
+  filter(diff > threshold)
+```
+
+```{r}
+gonad_deg.go.df_diff_oddsRatio <- gonad_deg.go.df %>% filter(ID %in% gonad_deg.go.df_wide_filtered$ID)
+```
+
+Now we will use GOSemSimn for collapsing similar GO terms and simplify the matrix of only gonad related markers
+```{r}
+go_terms <- unique(gonad_deg.go.df_diff_oddsRatio$ID)
+
+semData <- godata('org.Mm.eg.db', ont="BP", computeIC=TRUE)
+
+#Compute similarity matrix using the Wang method
+sim_matrix <- outer(go_terms, go_terms, Vectorize(function(x, y) {
+  sim <- goSim(x, y, semData=semData, measure="Wang")
+  if(is.na(sim)) 0 else sim
+}))
+rownames(sim_matrix) <- go_terms
+colnames(sim_matrix) <- go_terms
+
+dist_matrix <- as.dist(1 - sim_matrix)
+
+#Perform jerarquical clustering
+hc <- hclust(dist_matrix, method="average")
+
+#Cut the tree based on similiarity
+clusters <- cutree(hc, h = 0.5)
+group_df <- data.frame(ID = names(clusters), cluster_group = clusters, stringsAsFactors = FALSE)
+
+df_merged <- merge(gonad_deg.go.df_diff_oddsRatio, group_df, by = "ID")
+
+# Colapsed related GO terms
+df_collapsed <- df_merged %>%
+  group_by(cluster_group, Cluster, group1) %>% 
+  summarise(
+    ID = dplyr::first(ID),
+    Description = dplyr::first(Description),
+    GeneRatio = dplyr::first(GeneRatio),
+    BgRatio = dplyr::first(BgRatio),
+    RichFactor = mean(as.numeric(RichFactor)),
+    FoldEnrichment = mean(as.numeric(FoldEnrichment)),
+    zScore = mean(as.numeric(zScore)),
+    pvalue = min(pvalue),
+    p.adjust = min(p.adjust),
+    qvalue = min(qvalue),
+    geneID = paste(unique(geneID), collapse = ";"),
+    Count = sum(Count),
+    oddsRatio = mean(oddsRatio),
+    lfc_mean = mean(lfc_mean)
+  ) %>%
+  ungroup()
+
+#Format the matrix to be consistent with the plotting function
+df_formatted <- df_collapsed %>% 
+  separate_rows(geneID, sep = ";") %>%  as.data.frame() %>%
+  dplyr::select(Cluster, group1, ID, Description, GeneRatio, BgRatio, RichFactor,
+         FoldEnrichment, zScore, pvalue, p.adjust, qvalue, geneID, Count,
+         oddsRatio, lfc_mean, cluster_group)
+df_formatted$ClusterGroup <- df_formatted$cluster_group
+df_formatted$cluster_group <- NULL
+```
+
+```{r}
+orders <- c("Count", "oddsRatio")
+
+pgc.heatmaps <- (
+  purrr::map(
+    .x = orders,
+    .f = \(order) {
+      goGeneHeatmap2(
+  go.df =df_formatted,
+  top = 20,
+  go.var = "Description",
+  gene.var = "geneID",
+  cluster.var = "group1",
+  go.value = "oddsRatio",
+  gene.value = "lfc_mean",
+  row.title = "GO (odds ratio)",
+  column.title = "Gene (LFC)",
+  order.var = "Count"
+)
+    }
+  ) %>%
+    patchwork::wrap_plots(nrow = 1) +
+    patchwork::plot_annotation(
+      tag_levels = list(
+        c(
+          "Top 20 Terms (sorted by Count)",
+          "Top 20 Terms (sorted by oddsRatio)"
+        )
+      )
+    )
+)
+
+aspect <- 24 / 9
+
+purrr::map(
+  .x = c("png", "pdf", "svg"),
+  .f = \(ext) {
+    ggsave(
+      sprintf("plots/gonad_DEG_female_slc_vs_male_slc_stage_19_diff_oddsRatio_cut_0.5-GO-Heatmap.%s", ext),
+      height = 15,
+      width = 15 * aspect, 
+      limitsize = FALSE
+    )
+  }
+)
+```
+
+
+Simulated conventional plotting function of clusterProfiler
+```{r}
+unique_groups <- unique(df_collapsed$group1)
+
+for(gr in unique_groups) {
+  df_subset <- df_collapsed %>% filter(group1 == gr)
+  df_subset_top <- df_subset %>% 
+    arrange(desc(Count)) %>% 
+    head(20)
+  #Convert GeneRatio to numerical value
+  df_subset_top <- df_subset_top %>%
+    mutate(GeneRatioNum = sapply(as.character(GeneRatio), function(x) {
+      parts <- unlist(strsplit(x, "/"))
+      as.numeric(parts[1]) / as.numeric(parts[2])
+    }))
+  
+  ## Barplot ##
+  barplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count), 
+                                                   fill = p.adjust)) +
+    geom_bar(stat = "identity", width = 0.7) +
+    scale_fill_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         fill = "p.adjust") +
+    theme_minimal()
+  
+  #Save the barplot
+  filename_bar <- paste0("plots_10/Barplot_GO_", gsub(" ", "_", gr), ".pdf")
+  ggsave(filename_bar, plot = barplot_individual, width = 11, height = 7, dpi = 300, bg = "white", device = cairo_pdf)
+  
+    ## Dotplot ##
+  dotplot_individual <- ggplot(df_subset_top, aes(x = Count, 
+                                                   y = reorder(Description, Count))) +
+    geom_point(aes(size = GeneRatioNum, color = p.adjust)) +
+    scale_color_gradientn(colors = c("red", "purple", "blue")) +
+    labs(title = paste("", gr),
+         x = "Count",
+         y = "GO Term",
+         size = "GeneRatio",
+         color = "p.adjust") +
+    theme_minimal()
+  
+  #Save the dotplot
+  filename_dot <- paste0("plots_10/Dotplot_GO_", gsub(" ", "_", gr), ".pdf")
+  ggsave(filename_dot, plot = dotplot_individual, width = 11, height = 7, dpi = 300, bg = "white", device = cairo_pdf)
+
+  
+  print(barplot_individual)
+  print(dotplot_individual)
+}
+```
+
+
+
+
