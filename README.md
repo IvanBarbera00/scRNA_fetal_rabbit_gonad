@@ -42,7 +42,7 @@ All analyses were done using an HPC server with 64 cores and 128 Gb of RAM. The 
 
 ## 3. Datasets and intermediate files
 
-Raw and mapped files are available at the GEO repository (GSE331375). Intermediate file needed to perform most of the rabbit data analyses is available at [zenodo repository](https://zenodo.org/badge/DOI/10.64898/2026.05.25.726204.svg). 
+Raw and mapped files are available at the GEO repository (GSE331375). Intermediate file needed to perform most of the rabbit data analyses is available at [zenodo repository](https://zenodo.org/records/21037274). 
 
 ## 4. Demo
 
