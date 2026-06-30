@@ -38,7 +38,7 @@ Install time on an standard computer should not exceed 1 hour in total.
 
 ## 2. Hardware used 
 
-All analyses were done using an HPC server with 64 cores and 128 Gb of RAM. The training of SCVI models was performed using an NVIDIA GPU with 20Gb of VRAM. However, models can be trained with conventional CPUs (slower performance, see [scvi](https://github.com/scverse/scvi-tools)).
+All analyses were done using an HPC server with 64 cores and 256 Gb of RAM. The training of SCVI models was performed using an NVIDIA GPU with 20Gb of VRAM. However, models can be trained with conventional CPUs (slower performance, see [scvi](https://github.com/scverse/scvi-tools)).
 
 ## 3. Datasets and intermediate files
 
@@ -58,7 +58,7 @@ Below you can find an index relating the different notebooks with the analysis a
 
 3. [Differential abundance](DA). Differential abundance analysis of rabbit, mouse, human and turtle data using milo.
 
-4. [Differential expression](DEG). Differential expression and GEO analyses.
+4. [Differential expression](DEG). Differential expression and GO analyses.
 
 5. [LASSO](LASSO). LASSO modeling of rabbit cell types.
 
