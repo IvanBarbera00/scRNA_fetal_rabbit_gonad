@@ -68,22 +68,22 @@ process_groups <- function(seurat_slc_lineage, group_count) {
 trajectories <- list(
   list(
     sex = "female", traj = "trajectory1",
-    file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS",
+    file = "./diffusion_maps/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS",
     meta_col1 = 51, meta_col2 = 52, plotDims = c(1, 4)
   ),
   list(
     sex = "female", traj = "trajectory2",
-    file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/female_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS",
+    file = "./diffusion_maps/female_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS",
     meta_col1 = 51, meta_col2 = 52, plotDims = NULL
   ),
   list(
     sex = "male", traj = "trajectory1",
-    file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/male_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS",
+    file = "./diffusion_maps/male_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS",
     meta_col1 = 46, meta_col2 = 47, plotDims = NULL
   ),
   list(
     sex = "male", traj = "trajectory2",
-    file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/male_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS",
+    file = "./diffusion_maps/male_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS",
     meta_col1 = 45, meta_col2 = 46, plotDims = NULL
   )
 )
@@ -136,6 +136,6 @@ for (traj in trajectories) {
 }
 
 #Save the object
-save.image(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_results/dtw_all_genes_rabbit_trajectories_scaled_corrected.RData")
+save.image(file = "./dtw_results/dtw_all_genes_rabbit_trajectories_scaled_corrected.RData")
 
 EOF

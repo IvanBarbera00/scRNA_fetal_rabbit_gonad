@@ -17,7 +17,7 @@ library(org.Hs.eg.db)
 
 #FIRST: CONVERSION OF NCBI FORMAT TO SYMBOL FORMAT (RABBIT GENES)
 ```{r}
-gene_orthologs_NCBI <- read.table("/data/NAS/ivanbarbera/mouse/full_mouse_cluster_folder/mouse/gene_orthologs_v2", sep = "\t")
+gene_orthologs_NCBI <- read.table("./mouse/gene_orthologs_v2", sep = "\t")
 ```
 
 Use the human as bridge to ensure that more genes are captured
@@ -64,10 +64,10 @@ gene_orthologs_NCBI_rabbit_mouse_turtle <- merge(gene_orthologs_NCBI_rabbit_mous
 
 Load the human, mouse and rabbit gene names
 ```{r}
-gene_names_rabbit <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names.txt")
-gene_names_mouse <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names.txt")
-gene_names_human <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/human_gene_names.txt")
-gene_names_turtle <- readLines("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names.txt")
+gene_names_rabbit <- readLines("./rabbit_gene_names.txt")
+gene_names_mouse <- readLines("./mouse_analysis/mouse_gene_names.txt")
+gene_names_human <- readLines("./human_analysis/human_gene_names.txt")
+gene_names_turtle <- readLines("./turtle_analysis/turtle_gene_names.txt")
 
 gene_names_rabbit <- toupper(gene_names_rabbit)
 gene_names_mouse <- toupper(gene_names_mouse)
@@ -135,11 +135,11 @@ intersect_genes <- intersect(new_gene_names_turtle,intersect(gene_names_human, i
 
 ```{r}
 #Save the new gene names
-write.table(new_gene_names_rabbit, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
-write.table(gene_names_mouse, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
-write.table(gene_names_human, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/human_analysis/human_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
-write.table(gene_names_turtle, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/turtle_analysis/turtle_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
-write.table(intersect_genes, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(new_gene_names_rabbit, file = "./rabbit_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(gene_names_mouse, file = "./mouse_analysis/mouse_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(gene_names_human, file = "./human_analysis/human_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(gene_names_turtle, file = "./turtle_analysis/turtle_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
+write.table(intersect_genes, file = "./intersect_gene_names_orthologues_v2.txt", quote = FALSE, row.names = FALSE, col.names = FALSE)
 ```
 
 

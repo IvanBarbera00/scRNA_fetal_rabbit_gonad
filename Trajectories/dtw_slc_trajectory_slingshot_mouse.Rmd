@@ -19,13 +19,10 @@ library(svglite)
 library(grid)
 ```
 
-```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/")
-```
 
 Load helper functions
 ```{r}
-source("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtwclust_ivan_helpers.R")
+source("./dtwclust_ivan_helpers.R")
 ```
 
 ```{r}
@@ -40,7 +37,7 @@ markers <- rev(fct_inorder(c(
 ## Female SLC trajectory 1
 
 ```{r}
-female_slc_trajectory_1 <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+female_slc_trajectory_1 <- readRDS(file = "./mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
 ```
 
 ```{r}
@@ -129,9 +126,9 @@ female_gene_expression_lineage_2_filtered$genes <- factor(female_gene_expression
 
 Both lineages together
 ```{r}
-#plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_coelomic_epithelium")
+#plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "./figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_coelomic_epithelium")
 
-plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium")
+plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "./figures/heatmap_expression_mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium")
 ```
 
 

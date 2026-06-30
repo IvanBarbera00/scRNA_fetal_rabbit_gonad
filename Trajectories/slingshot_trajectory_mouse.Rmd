@@ -5,10 +5,6 @@ date: "2025-08-05"
 ---
 
 ```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/")
-```
-
-```{r}
 library(Seurat)
 library(SeuratDisk)
 library(tidyverse)
@@ -18,7 +14,7 @@ library(slingshot)
 
 Load palette of colours
 ```{r}
-colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- yaml::read_yaml("./colour_palette.yaml")
 colours <- unlist(colours, use.names = TRUE)
 ```
 
@@ -52,7 +48,7 @@ h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
 Load Seurat and DCs
 
 ```{r}
-female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
+female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("./mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
 ```
 
 
@@ -122,13 +118,13 @@ traj_plot <- (
   )
 ) + scale_x_reverse() + theme_void(base_size = 15) + labs(title = NULL)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.png",
+ggsave(filename = "./diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.png",
   plot = traj_plot, width = 10, height = 5, dpi= 300)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.svg",
+ggsave(filename = "./diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.svg",
   plot = traj_plot, width = 10, height = 5, device = "svg")
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.pdf",
+ggsave(filename = "./diffusion_maps/figures/mouse_female_coelomic_diff_maps_celltypes_slingshot.pdf",
   plot  = traj_plot, width = 10, height = 5, device = cairo_pdf)
 
 traj_plot
@@ -179,7 +175,7 @@ pt_plot_2
 ```
 
 ```{r}
-saveRDS(female_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+saveRDS(female_slc_trajectory_1, file = "./mouse_analysis/mouse_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
 ```
 
 

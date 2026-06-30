@@ -3,13 +3,10 @@ title: "dtw_slc_trajectory_slingshot_v2_clean"
 output: html_document
 date: "2025-04-23"
 ---
-```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/")
-```
 
 Load helper functions
 ```{r}
-source("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtwclust_ivan_helpers.R")
+source("./dtwclust_ivan_helpers.R")
 ```
 
 ```{r}
@@ -29,7 +26,7 @@ library(grid)
 This was run in a bash script, so we just have to load the RData with the results
 
 ```{r}
-load(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_results/dtw_all_genes_rabbit_trajectories_scaled_corrected.RData")
+load(file = "./dtw_results/dtw_all_genes_rabbit_trajectories_scaled_corrected.RData")
 ```
 
 ```{r}
@@ -139,13 +136,13 @@ for (i in c(1:8)) {
 
 #Save the plots
 for (i in seq_along(heatmaps_list)) {
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/heatmap_", i, ".png"), plot = heatmaps_list[[i]], device = "png")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/heatmap_", i, ".pdf"), plot = heatmaps_list[[i]], device = "pdf")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/heatmap_", i, ".svg"), plot = heatmaps_list[[i]], device = "svg")
+  ggsave(filename = paste0("./dtw_figures/heatmap_", i, ".png"), plot = heatmaps_list[[i]], device = "png")
+  ggsave(filename = paste0("./dtw_figures/heatmap_", i, ".pdf"), plot = heatmaps_list[[i]], device = "pdf")
+  ggsave(filename = paste0("./dtw_figures/heatmap_", i, ".svg"), plot = heatmaps_list[[i]], device = "svg")
   
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_", i, ".png"), plot = lineplots_list[[i]], device = "png")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_", i, ".pdf"), plot = lineplots_list[[i]], device = "pdf")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_", i, ".svg"), plot = lineplots_list[[i]], device = "svg")
+  ggsave(filename = paste0("./dtw_figures/lineplot_", i, ".png"), plot = lineplots_list[[i]], device = "png")
+  ggsave(filename = paste0("./dtw_figures/lineplot_", i, ".pdf"), plot = lineplots_list[[i]], device = "pdf")
+  ggsave(filename = paste0("./dtw_figures/lineplot_", i, ".svg"), plot = lineplots_list[[i]], device = "svg")
 }
 ```
 
@@ -157,9 +154,9 @@ for (i in c(1:8)) {
   lineplot_top10 <- create_lineplot_top(processed_list[[i]], top10)
   print(lineplot_top10)
   #Save the plots
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_top10_", i, ".png"), plot = lineplot_top10, device = "png")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_top10_", i, ".pdf"), plot = lineplot_top10, device = "pdf")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_top10_", i, ".svg"), plot = lineplot_top10, device = "svg")
+  ggsave(filename = paste0("./dtw_figures/lineplot_top10_", i, ".png"), plot = lineplot_top10, device = "png")
+  ggsave(filename = paste0("./dtw_figures/lineplot_top10_", i, ".pdf"), plot = lineplot_top10, device = "pdf")
+  ggsave(filename = paste0("./dtw_figures/lineplot_top10_", i, ".svg"), plot = lineplot_top10, device = "svg")
 }
 ```
 
@@ -171,9 +168,9 @@ for (i in c(1:8)) {
   lineplot_top10 <- create_lineplot_top(processed_list[[i]], top10)
   print(lineplot_top10)
   #Save the plots
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_top20_", i, ".png"), plot = lineplot_top10, device = "png")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_top20_", i, ".pdf"), plot = lineplot_top10, device = "pdf")
-  ggsave(filename = paste0("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/dtw_figures/lineplot_top20_", i, ".svg"), plot = lineplot_top10, device = "svg")
+  ggsave(filename = paste0("./dtw_figures/lineplot_top20_", i, ".png"), plot = lineplot_top10, device = "png")
+  ggsave(filename = paste0("./dtw_figures/lineplot_top20_", i, ".pdf"), plot = lineplot_top10, device = "pdf")
+  ggsave(filename = paste0("./dtw_figures/lineplot_top20_", i, ".svg"), plot = lineplot_top10, device = "svg")
 }
 ```
 
@@ -189,7 +186,7 @@ for (i in c(1:8)) {
 
 ```{r}
 tfs <- data.table::fread(
-  file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/files/allTFs_mm.txt",
+  file = "./files/allTFs_mm.txt",
   sep = "\t",
   header = FALSE,
   col.names = "tf"
@@ -222,7 +219,7 @@ markers <- rev(fct_inorder(c("CYP17A1", "CYP11A1", "STAR", markers1, markers2, "
 
 
 ```{r}
-female_slc_trajectory_1 <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+female_slc_trajectory_1 <- readRDS(file = "./diffusion_maps/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
 ```
 
 ```{r}
@@ -313,7 +310,7 @@ female_gene_expression_lineage_2_filtered$genes <- factor(female_gene_expression
 
 Both lineages together
 ```{r}
-plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_top20_tfs")
+plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "./figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_coelomic_epithelium_top20_tfs")
 
 #plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = NULL)
 ```
@@ -335,7 +332,7 @@ markers <- rev(fct_inorder(c("CYP17A1", "CYP11A1", "STAR", markers1, markers2, "
 ```
 
 ```{r}
-female_slc_trajectory_2 <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/female_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
+female_slc_trajectory_2 <- readRDS(file = "./diffusion_maps/female_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
 ```
 
 ```{r}
@@ -423,13 +420,13 @@ female_gene_expression_lineage_2_filtered$genes <- factor(female_gene_expression
 
 Both lineages together
 ```{r}
-plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_presupporting_top20_tfs")
+plot_combined_heatmap(data1 = female_gene_expression_lineage_1_filtered, data2 = female_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "./figures/heatmap_expression_female_slc_trajectory_diffusion_map_from_presupporting_top20_tfs")
 ```
 
 ## male SLC trajectory 1
 
 ```{r}
-male_slc_trajectory_1 <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/male_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+male_slc_trajectory_1 <- readRDS(file = "./diffusion_maps/male_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
 ```
 
 ```{r}
@@ -517,14 +514,14 @@ male_gene_expression_lineage_2_filtered$genes <- factor(male_gene_expression_lin
 
 
 ```{r}
-plot_combined_heatmap(data1 = male_gene_expression_lineage_1_filtered, data2 = male_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_male_slc_trajectory_diffusion_map_from_coelomic_epithelium_top20_tfs")
+plot_combined_heatmap(data1 = male_gene_expression_lineage_1_filtered, data2 = male_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "./figures/heatmap_expression_male_slc_trajectory_diffusion_map_from_coelomic_epithelium_top20_tfs")
 ```
 
 
 ## male SLC trajectory 2
 
 ```{r}
-male_slc_trajectory_2 <- readRDS(file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/male_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
+male_slc_trajectory_2 <- readRDS(file = "./diffusion_maps/male_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
 ```
 
 ```{r}
@@ -612,7 +609,7 @@ male_gene_expression_lineage_2_filtered$genes <- factor(male_gene_expression_lin
 
 Both lineages together
 ```{r}
-plot_combined_heatmap(data1 = male_gene_expression_lineage_1_filtered, data2 = male_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/figures/heatmap_expression_male_slc_trajectory_diffusion_map_from_presupporting_top20_tfs")
+plot_combined_heatmap(data1 = male_gene_expression_lineage_1_filtered, data2 = male_gene_expression_lineage_2_filtered, markers = markers, save_prefix = "./figures/heatmap_expression_male_slc_trajectory_diffusion_map_from_presupporting_top20_tfs")
 ```
 
 

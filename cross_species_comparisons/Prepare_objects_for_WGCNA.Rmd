@@ -4,10 +4,6 @@ output: html_document
 date: "2025-07-08"
 ---
 
-```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/")
-```
-
 Helper functions
 ```{r}
 h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
@@ -55,11 +51,11 @@ enableWGCNAThreads(nThreads = 5)
 
 Load the data
 ```{r}
-seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+seurat_object <- h5ad_to_h5seurat_converter_loader("./scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
 ```
 
 ```{r}
-rabbit_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/rabbit_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+rabbit_mapped_genes <- scan("./rabbit_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
 rabbit_mapped_genes <- make.unique(rabbit_mapped_genes, sep = "_")
 ```
 
@@ -80,14 +76,14 @@ rownames(seurat_object@assays$RNA@meta.features) <- rabbit_mapped_genes
 
 
 ```{r}
-intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+intersect_genes <- scan("./intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
 
 present_genes <- intersect(rownames(seurat_object), intersect_genes)
 
 seurat_object_filtered <- subset(seurat_object, features = present_genes)
 
 #Save
-saveRDS(seurat_object_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+saveRDS(seurat_object_filtered, "./orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
 ```
 
 
@@ -95,11 +91,11 @@ saveRDS(seurat_object_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_co
 
 #Female mouse
 ```{r}
-seurat_object_mouse <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+seurat_object_mouse <- h5ad_to_h5seurat_converter_loader("./mouse_analysis/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
 ```
 
 ```{r}
-mouse_mapped_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/mouse_analysis/mouse_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+mouse_mapped_genes <- scan("./mouse_analysis/mouse_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
 mouse_mapped_genes <- make.unique(mouse_mapped_genes, sep = "_")
 ```
 
@@ -121,14 +117,14 @@ Features(seurat_object_mouse)
 
 
 ```{r}
-intersect_genes <- scan("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
+intersect_genes <- scan("./intersect_gene_names_orthologues_v2.txt", what = character(), sep = "\n", blank.lines.skip = FALSE, quiet = TRUE)
 
 present_genes_mouse <- intersect(rownames(seurat_object_mouse), intersect_genes)
 
 seurat_object_mouse_filtered <- subset(seurat_object_mouse, features = present_genes_mouse)
 
 #Save
-saveRDS(seurat_object_mouse_filtered, "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+saveRDS(seurat_object_mouse_filtered, "./orthologues_with_turtle/scanpy_adata_mouse_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
 ```
 
 

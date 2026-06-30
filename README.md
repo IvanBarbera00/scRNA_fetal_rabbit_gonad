@@ -4,6 +4,8 @@
 
 +These authors contributed equally: Iván Barberá-Aura, Wai-Yee Chung
 
+[![DOI](https://zenodo.org/badge/DOI/10.64898/2026.05.25.726204.svg)](https://doi.org/10.64898/2026.05.25.726204)
+
 ![](./img/banner.png)
 
 Here we provide the code supporting the manuscript, mostly in the form of notebooks in Python and R. 
@@ -27,11 +29,12 @@ Required Python packages were installed using mamba. They can be installed using
 mamba create -f environment.yaml
 ```
 
-One custom package from [rdacemel](https://gitlab.com/rdacemel/) was used additionally. The installation is described in the respective gitlab page. 
+Two custom packages from [rdacemel](https://gitlab.com/rdacemel/) were additionally used. The installation is described in their respective gitlab page. 
 
 - [sorolla](https://gitlab.com/rdacemel/sorolla)
+- [bacarisas](https://gitlab.com/rdacemel/bacarisas)
 
- Install time on an standard computer should not exceed 1 hour in total.
+Install time on an standard computer should not exceed 1 hour in total.
 
 ## 2. Hardware used 
 
@@ -39,7 +42,7 @@ All analyses were done using an HPC server with 64 cores and 128 Gb of RAM. The 
 
 ## 3. Datasets and intermediate files
 
-Raw and mapped files are available at the GEO repository (GSE331375). Intermediate file needed to perform most of the rabbit data analyses is available at [zenodo repository](). 
+Raw and mapped files are available at the GEO repository (GSE331375). Intermediate file needed to perform most of the rabbit data analyses is available at [zenodo repository](https://zenodo.org/badge/DOI/10.64898/2026.05.25.726204.svg). 
 
 ## 4. Demo
 

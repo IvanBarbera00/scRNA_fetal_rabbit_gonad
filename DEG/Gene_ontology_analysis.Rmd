@@ -71,14 +71,10 @@ library(ggrastr)
 
 Load palette of colours
 ```{r}
-colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- yaml::read_yaml("./colour_palette.yaml")
 colours <- unlist(colours, use.names = TRUE)
 ```
 
-
-```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/")
-```
 
 Load mouse annotation
 ```{r}
@@ -97,7 +93,7 @@ mm.orgdb <- ah[["AH117068"]]
 Load the markers that were computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_pregranulosa_II.tsv"
+deg.file <- "./DEG_analysis/DEG_late_SLC_vs_pregranulosa_II.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -139,7 +135,7 @@ geneSets <- deg.go.df_filtered %>%
 
 Load the data
 ```{r}
-seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+seurat_object <- h5ad_to_h5seurat_converter_loader("./scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
 ```
 
 ```{r}
@@ -482,7 +478,7 @@ for(gr in unique_groups) {
 Load the markers that were computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_late_pregranulosa_I.tsv"
+deg.file <- "./DEG_analysis/DEG_late_SLC_vs_late_pregranulosa_I.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -524,7 +520,7 @@ geneSets <- deg.go.df_filtered %>%
 
 Load the data
 ```{r}
-seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
+seurat_object <- h5ad_to_h5seurat_converter_loader("./scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_female_PAGA_and_Cellrank_for_WGCNA.h5ad")
 ```
 
 ```{r}
@@ -783,7 +779,7 @@ for(gr in unique_groups) {
 Load the markers that were computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab/DEG_early_SLC_vs_early_pregranulosa_I.tsv"
+deg.file <- "./DEG_early_SLC_vs_early_pregranulosa_I.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -1056,7 +1052,7 @@ for(gr in unique_groups) {
 Load the markers that were computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_sertoli.tsv"
+deg.file <- "./DEG_analysis/DEG_late_SLC_vs_sertoli.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -1098,7 +1094,7 @@ geneSets <- deg.go.df_filtered %>%
 
 Load the data
 ```{r}
-seurat_object <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA.h5ad")
+seurat_object <- h5ad_to_h5seurat_converter_loader("./scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA.h5ad")
 ```
 
 ```{r}
@@ -1469,7 +1465,7 @@ for(gr in unique_groups) {
 Load the markers that we computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_early_SLC_vs_presupporting_cells2.tsv"
+deg.file <- "./DEG_analysis/DEG_early_SLC_vs_presupporting_cells2.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -1744,7 +1740,7 @@ for(gr in unique_groups) {
 Load the markers that we computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_late_SLC_vs_FLC.tsv"
+deg.file <- "./DEG_analysis/DEG_late_SLC_vs_FLC.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -2066,7 +2062,7 @@ for(gr in unique_groups) {
 Load the markers that we computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_early_SLC_vs_male_early_SLC.tsv"
+deg.file <- "./DEG_analysis/DEG_female_early_SLC_vs_male_early_SLC.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -2342,7 +2338,7 @@ for(gr in unique_groups) {
 Load the markers that we computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_late_SLC_vs_male_late_SLC.tsv"
+deg.file <- "./DEG_analysis/DEG_female_late_SLC_vs_male_late_SLC.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -2617,7 +2613,7 @@ for(gr in unique_groups) {
 Load the markers that we computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_19_SLC_vs_male_19_SLC.tsv"
+deg.file <- "./DEG_analysis/DEG_female_19_SLC_vs_male_19_SLC.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(
@@ -2893,7 +2889,7 @@ for(gr in unique_groups) {
 Load the markers that we computed with bacarisas in python
 
 ```{r}
-deg.file <- "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/DEG_analysis/DEG_female_17_SLC_vs_male_17_SLC.tsv"
+deg.file <- "./DEG_analysis/DEG_female_17_SLC_vs_male_17_SLC.tsv"
 deg <- (
   data.table::fread(deg.file, sep = "\t") %>%
     dplyr::mutate(

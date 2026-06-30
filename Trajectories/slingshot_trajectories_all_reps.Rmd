@@ -4,9 +4,6 @@ output: html_document
 date: "2025-09-25"
 ---
 
-```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/")
-```
 
 ```{r}
 library(Seurat)
@@ -18,7 +15,7 @@ library(slingshot)
 
 Load palette of colours
 ```{r}
-colours <- yaml::read_yaml("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/colour_palette.yaml")
+colours <- yaml::read_yaml("./colour_palette.yaml")
 colours <- unlist(colours, use.names = TRUE)
 ```
 
@@ -52,7 +49,7 @@ h5ad_to_h5seurat_converter_loader <- function(h5ad_path) {
 
 Load Seurat and DCs
 ```{r}
-female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/female_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
+female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("./female_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
 ```
 
 ```{r}
@@ -126,13 +123,13 @@ traj_plot <- (
   )
 ) + scale_x_reverse() + theme_void(base_size = 15) + labs(title = NULL)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/female_coelomic_diff_maps_celltypes_slingshot.png",
+ggsave(filename = "./diffusion_maps/figures/female_coelomic_diff_maps_celltypes_slingshot.png",
   plot = traj_plot, width = 10, height = 5, dpi  = 300)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/female_coelomic_diff_maps_celltypes_slingshot.svg",
+ggsave(filename = "./diffusion_maps/figures/female_coelomic_diff_maps_celltypes_slingshot.svg",
   plot  = traj_plot, width  = 10, height = 5, device = "svg")
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/female_coelomic_diff_maps_celltypes_slingshot.pdf",
+ggsave(filename = "./diffusion_maps/figures/female_coelomic_diff_maps_celltypes_slingshot.pdf",
   plot = traj_plot, width = 10, height = 5, device = cairo_pdf)
 
 traj_plot
@@ -183,7 +180,7 @@ pt_plot_2
 ```
 
 ```{r}
-saveRDS(female_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+saveRDS(female_slc_trajectory_1, file = "./female_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
 ```
 
 
@@ -193,7 +190,7 @@ saveRDS(female_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and
 
 Load Seurat and DCs
 ```{r}
-female_slc_trajectory_2 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/female_slc_trajectory_diffusion_map_from_presupporting.h5ad")
+female_slc_trajectory_2 <- h5ad_to_h5seurat_converter_loader("./diffusion_maps/female_slc_trajectory_diffusion_map_from_presupporting.h5ad")
 ```
 
 
@@ -267,13 +264,13 @@ traj_plot <- (
   )
 ) + theme_void(base_size = 15) + labs(title = NULL)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/female_presupp_diff_maps_celltypes_slingshot.png",
+ggsave(filename = "./diffusion_maps/figures/female_presupp_diff_maps_celltypes_slingshot.png",
   plot = traj_plot, width = 10, height = 5, dpi = 300)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/female_presupp_diff_maps_celltypes_slingshot.svg",
+ggsave(filename = "./diffusion_maps/figures/female_presupp_diff_maps_celltypes_slingshot.svg",
   plot = traj_plot, width = 10, height = 5, device = "svg")
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/female_presupp_diff_maps_celltypes_slingshot.pdf",
+ggsave(filename = "./diffusion_maps/figures/female_presupp_diff_maps_celltypes_slingshot.pdf",
   plot = traj_plot,width = 10,height = 5, device = cairo_pdf)
 
 traj_plot
@@ -324,7 +321,7 @@ pt_plot_2
 ```
 
 ```{r}
-saveRDS(female_slc_trajectory_2, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/female_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
+saveRDS(female_slc_trajectory_2, file = "./female_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
 ```
 
 
@@ -332,7 +329,7 @@ saveRDS(female_slc_trajectory_2, file = "/home/ivanbarbera/disk/rabbit/serge_and
 
 Load Seurat and DCs
 ```{r}
-male_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/male_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
+male_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("./diffusion_maps/male_slc_trajectory_diffusion_map_from_coelomic_epithelium.h5ad")
 ```
 
 ```{r}
@@ -402,13 +399,13 @@ traj_plot <- (
   )
 ) + theme_void(base_size = 15) + labs(title = NULL)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/male_coelomic_diff_maps_celltypes_slingshot.png",
+ggsave(filename = "./diffusion_maps/figures/male_coelomic_diff_maps_celltypes_slingshot.png",
   plot = traj_plot, width = 10, height = 5, dpi = 300)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/male_coelomic_diff_maps_celltypes_slingshot.svg",
+ggsave(filename = "./diffusion_maps/figures/male_coelomic_diff_maps_celltypes_slingshot.svg",
   plot = traj_plot, width = 10, height = 5, device = "svg")
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/male_coelomic_diff_maps_celltypes_slingshot.pdf",
+ggsave(filename = "./diffusion_maps/figures/male_coelomic_diff_maps_celltypes_slingshot.pdf",
   plot = traj_plot, width = 10, height = 5, device = cairo_pdf)
 
 traj_plot
@@ -459,7 +456,7 @@ pt_plot_2
 ```
 
 ```{r}
-saveRDS(male_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/male_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
+saveRDS(male_slc_trajectory_1, file = "./male_slc_trajectory_diffusion_map_from_coelomic_epithelium_with_slingshot.RDS")
 ```
 
 
@@ -467,7 +464,7 @@ saveRDS(male_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and_e
 
 Load Seurat and DCs
 ```{r}
-male_slc_trajectory_2 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/male_slc_trajectory_diffusion_map_from_presupporting.h5ad")
+male_slc_trajectory_2 <- h5ad_to_h5seurat_converter_loader("./diffusion_maps/male_slc_trajectory_diffusion_map_from_presupporting.h5ad")
 ```
 
 ```{r}
@@ -537,13 +534,13 @@ traj_plot <- (
   )
 ) + scale_x_reverse() + theme_void(base_size = 15) + labs(title = NULL)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/male_presupp_diff_maps_celltypes_slingshot.png",
+ggsave(filename = "./diffusion_maps/figures/male_presupp_diff_maps_celltypes_slingshot.png",
   plot = traj_plot, width = 10, height = 5, dpi = 300)
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/male_presupp_diff_maps_celltypes_slingshot.svg",
+ggsave(filename = "./diffusion_maps/figures/male_presupp_diff_maps_celltypes_slingshot.svg",
   plot = traj_plot, width = 10, height = 5, device = "svg")
 
-ggsave(filename = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/figures/male_presupp_diff_maps_celltypes_slingshot.pdf",
+ggsave(filename = "./diffusion_maps/figures/male_presupp_diff_maps_celltypes_slingshot.pdf",
   plot = traj_plot, width = 10, height = 5, device = cairo_pdf)
 
 traj_plot
@@ -594,7 +591,7 @@ pt_plot_2
 ```
 
 ```{r}
-saveRDS(male_slc_trajectory_2, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/male_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
+saveRDS(male_slc_trajectory_2, file = "./male_slc_trajectory_diffusion_map_from_presupporting_with_slingshot.RDS")
 ```
 
 
@@ -605,7 +602,7 @@ saveRDS(male_slc_trajectory_2, file = "/home/ivanbarbera/disk/rabbit/serge_and_e
 
 Load Seurat and DCs
 ```{r}
-female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/diffusion_maps/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_without_female_24_28.h5ad")
+female_slc_trajectory_1 <- h5ad_to_h5seurat_converter_loader("./diffusion_maps/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_without_female_24_28.h5ad")
 ```
 
 Plot diffusion components
@@ -722,7 +719,7 @@ pt_plot_2
 ```
 
 ```{r}
-saveRDS(female_slc_trajectory_1, file = "/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/female_slc_trajectory_diffusion_map_from_coelomic_epithelium_without_female_24_28_with_slingshot.RDS")
+saveRDS(female_slc_trajectory_1, file = "./female_slc_trajectory_diffusion_map_from_coelomic_epithelium_without_female_24_28_with_slingshot.RDS")
 ```
 
 

@@ -5,10 +5,6 @@ date: "2025-08-29"
 ---
 
 ```{r}
-setwd("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/")
-```
-
-```{r}
 library(Seurat)
 library(SingleCellExperiment)
 library(MetaNeighbor)
@@ -24,8 +20,8 @@ library(pheatmap)
 
 Load the seurat objects
 ```{r}
-seurat_rabbit <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
-seurat_turtle <- readRDS("/home/ivanbarbera/disk/rabbit/serge_and_eric_collab_02/orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
+seurat_rabbit <- readRDS("./orthologues_with_turtle/scanpy_adata_rabbit_all_stages_scvi_annotated_somatic_gonad_male_PAGA_and_Cellrank_for_WGCNA_orthologues_genes_v2.RDS")
+seurat_turtle <- readRDS("./orthologues_with_turtle/scanpy_adata_turtle_all_stages_scvi_annotated_somatic_gonad_male_PAGA_for_WGCNA_orthologues_genes_v2.RDS")
 ```
 
 ```{r}
