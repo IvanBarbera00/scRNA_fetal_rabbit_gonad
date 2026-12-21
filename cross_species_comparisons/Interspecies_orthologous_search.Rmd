@@ -49,7 +49,7 @@ names(gene_orthologs_NCBI_human_mouse)[names(gene_orthologs_NCBI_human_mouse) ==
 gene_orthologs_NCBI_human <- gene_orthologs_NCBI[gene_orthologs_NCBI$V2 %in% gene_orthologs_NCBI_filtered$NCBI_human, ]
 
 gene_orthologs_NCBI_human_turtle <- gene_orthologs_NCBI_human %>% 
-  dplyr::filter(V4 == 8469) #The Chelonia mydas taxID was used because it has better representation
+  dplyr::filter(V4 == 8469)
 
 names(gene_orthologs_NCBI_human_turtle)[names(gene_orthologs_NCBI_human_turtle) == "V2"] <- "NCBI_human"
 names(gene_orthologs_NCBI_human_turtle)[names(gene_orthologs_NCBI_human_turtle) == "V5"] <- "NCBI_turtle"
